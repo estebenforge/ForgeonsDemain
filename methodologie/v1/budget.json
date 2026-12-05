@@ -1,0 +1,21 @@
+{
+  "version": "v1",
+  "libelle": "Budget — hypothèses macro 2025",
+  "sources": [
+    "Projet de loi de finances (PLF) 2025",
+    "INSEE — comptes nationaux",
+    "data.gouv.fr"
+  ],
+  "horizon": { "debut": 2025, "fin": 2030 },
+  "unite": "Md€",
+  "hypotheses": {
+    "croissancePibAnnuelle": 0.014,
+    "inflationAnnuelle": 0.02,
+    "prixCarboneEurParTonne": 90,
+    "elasticiteEmploi": 0.3
+  },
+  "regles": {
+    "commentaireSolde": "solde = recettes - dépenses ; les redéploiements sont neutres sur le solde (réallocation interne). Un effet de retour optionnel (élasticité emploi) peut ajouter des recettes induites, tracé explicitement.",
+    "effetRetourActif": true
+  }
+}

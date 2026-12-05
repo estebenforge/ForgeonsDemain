@@ -1,0 +1,52 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    Helvetica, Arial, sans-serif;
+}
+
+html {
+  color-scheme: light;
+}
+
+body {
+  background: theme("colors.page");
+  color: theme("colors.encre.DEFAULT");
+  -webkit-font-smoothing: antialiased;
+}
+
+@layer components {
+  /* Petites étiquettes en capitales espacées, comme les wireframes. */
+  .label {
+    @apply font-mono text-[10.5px] uppercase tracking-label text-encre-muted;
+  }
+
+  .card {
+    @apply rounded-card border border-trait bg-surface;
+  }
+
+  /* Pastille de navigation / filtre. Variante active = encre pleine. */
+  .pill {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-trait bg-surface
+      px-3 py-1.5 text-sm text-encre-soft transition-colors hover:border-encre-ghost;
+  }
+  .pill-active {
+    @apply border-encre bg-encre text-creme-50 hover:border-encre;
+  }
+
+  .field {
+    @apply w-full rounded-lg border border-trait bg-surface px-3 py-2 text-sm
+      text-encre outline-none placeholder:text-encre-ghost focus:border-encre-muted;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-trait
+      bg-surface px-3.5 py-2 text-sm font-medium text-encre-soft transition-colors
+      hover:border-encre-muted;
+  }
+  .btn-primary {
+    @apply border-encre bg-encre text-creme-50 hover:bg-encre-soft;
+  }
+}

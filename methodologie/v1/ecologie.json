@@ -1,0 +1,37 @@
+{
+  "version": "v1",
+  "libelle": "Écologie — multi-capitaux ADEME 2025",
+  "sources": [
+    "Base Carbone ADEME 2025 (facteurs d'émission)",
+    "Budget vert de l'État (classement environnemental des dépenses)",
+    "Indicateurs d'artificialisation des sols (CEREMA)"
+  ],
+  "horizon": { "debut": 2025, "fin": 2030 },
+  "commentaire": "Quatre capitaux NON substituables, chacun avec sa propre unité. Jamais additionnés, jamais compensés entre eux.",
+  "capitaux": {
+    "co2": { "libelle": "Émissions de CO₂", "unite": "t CO₂eq", "affichage": "Mt" },
+    "sols": { "libelle": "Artificialisation des sols", "unite": "m²", "affichage": "ha" },
+    "biodiversite": { "libelle": "Biodiversité", "unite": "indice", "affichage": "pts" },
+    "eau": { "libelle": "Usage de l'eau / ressources", "unite": "indice", "affichage": "" }
+  },
+  "facteurs": {
+    "renovation_batiment": {
+      "libelle": "Rénovation thermique du bâti",
+      "co2ParUnite": -0.045,
+      "unite": "logement rénové",
+      "commentaire": "évitement d'émissions ; facteur ADEME chauffage résidentiel"
+    },
+    "enr_sol": {
+      "libelle": "Parc ENR au sol (photovoltaïque/éolien)",
+      "co2ParUnite": -0.6,
+      "solsParUnite": 20000,
+      "unite": "MW installé",
+      "commentaire": "évite du fossile (CO₂ négatif) mais artificialise (sols positif) — arbitrage affiché tel quel"
+    },
+    "fin_chaudieres_fioul": {
+      "libelle": "Fin des chaudières fioul",
+      "co2ParUnite": -0.0062,
+      "unite": "chaudière déposée"
+    }
+  }
+}

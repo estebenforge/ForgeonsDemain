@@ -1,0 +1,137 @@
+"use client";
+
+import { useMemo, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { StarCount, VerifBadge } from "@/components/ui";
+import type { Badge } from "@/types";
+
+export interface DiscoverRow {
+  slug: string;
+  title: string;
+  resume: string;
+  stars: number;
+  forks: number;
+  ownerName?: string;
+  ownerBadge?: Badge;
+  ownerVerified?: boolean;
+  soldeLabel: string;
+  nbBlocs: number;
+  nbMesures: number;
+  themes: string[];
+  haystack: string; // texte pré-normalisé (titre + résumé + auteur + mesures + blocs)
+}
+
+const FILTRES = [
+  "Tous",
+  "Écologie",
+  "Fiscalité",
+  "Candidats vérifiés",
+  "Les plus forkés",
+] as const;
+
+// Recherche + filtres de la page Découvrir. La page reste statique (SSG) : toutes
+// les données sont chargées côté serveur puis filtrées CÔTÉ CLIENT ici.
+export function DiscoverList({
+  rows,
+  newButton,
+}: {
+  rows: DiscoverRow[];
+  newButton: ReactNode;
+}) {
+  const [q, setQ] = useState("");
+  const [filtre, setFiltre] = useState<(typeof FILTRES)[number]>("Tous");
+
+  const filtered = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    let out = rows.filter((r) => (needle ? r.haystack.includes(needle) : true));
+
+    if (filtre === "Candidats vérifiés") {
+      out = out.filter((r) => r.ownerVerified && r.ownerBadge === "candidat");
+    } else if (filtre === "Les plus forkés") {
+      out = [...out].sort((a, b) => b.forks - a.forks);
+    } else if (filtre === "Écologie" || filtre === "Fiscalité") {
+      const t = filtre.toLowerCase();
+      out = out.filter((r) => r.themes.some((th) => th.toLowerCase().includes(t)));
+    }
+    return out;
+  }, [rows, q, filtre]);
+
+  return (
+    <>
+      <div className="card p-6">
+        <div className="flex flex-wrap items-center gap-4">
+          <h1 className="text-xl font-semibold">Forgeons demain !</h1>
+          <div className="relative min-w-[200px] flex-1">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-encre-ghost">
+              ⌕
+            </span>
+            <input
+              className="field pl-9"
+              placeholder="Rechercher un programme, un parti, une mesure…"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
+          </div>
+          {/* Bouton « Nouveau programme » = form serveur passé par la page. */}
+          {newButton}
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2">
+          {FILTRES.map((f) => (
+            <button
+              key={f}
+              onClick={() => setFiltre(f)}
+              className={`pill ${f === filtre ? "pill-active" : ""}`}
+            >
+              {f}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="mt-6 label">
+        Programmes · {filtered.length}
+        {filtered.length !== rows.length ? ` / ${rows.length}` : ""}
+      </div>
+      <div className="mt-3 space-y-4">
+        {filtered.map((r) => (
+          <Link
+            key={r.slug}
+            href={`/programme/${r.slug}`}
+            className="card block p-5 transition-colors hover:border-encre-muted"
+          >
+            <div className="flex items-start gap-4">
+              <div className="grid h-12 w-12 shrink-0 place-items-center rounded-lg bg-creme-300 text-encre-faint">
+                ⬡
+              </div>
+              <div className="flex-1">
+                <div className="flex items-center gap-2">
+                  <h3 className="font-semibold">{r.title}</h3>
+                  {r.ownerBadge && (
+                    <VerifBadge badge={r.ownerBadge} verified={Boolean(r.ownerVerified)} />
+                  )}
+                </div>
+                <p className="mt-1 text-sm text-encre-muted">{r.resume}</p>
+                <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+                  <StarCount n={r.stars} />
+                  <span className="text-encre-muted">⑂ {r.forks} forks</span>
+                  <span className="text-encre-muted">
+                    solde {r.soldeLabel} · 4 capitaux
+                  </span>
+                  <span className="text-encre-ghost">
+                    {r.nbBlocs} blocs · {r.nbMesures} mesures
+                  </span>
+                </div>
+              </div>
+            </div>
+          </Link>
+        ))}
+        {filtered.length === 0 && (
+          <div className="card p-6 text-sm text-encre-muted">
+            Aucun programme ne correspond à « {q} »
+            {filtre !== "Tous" ? ` (filtre : ${filtre})` : ""}.
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
