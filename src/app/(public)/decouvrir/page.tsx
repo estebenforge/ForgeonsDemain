@@ -7,12 +7,12 @@ import { flattenMeasures, topMeasuresByStars } from "@/lib/derived";
 import { formatMd } from "@/lib/format";
 import { createProgramAction } from "@/app/actions";
 
-export const dynamic = "force-static";
+export const dynamic = "force-dynamic";
 
-// Écran 05 — Découverte / Accueil.
+// Écran 05 — Découverte / Accueil (uniquement les programmes publics).
 export default async function DecouvrirPage() {
   const store = getStore();
-  const programs = await store.listPrograms();
+  const programs = await store.listPublicPrograms();
 
   // Une ligne « découverte » par programme, avec un texte de recherche pré-normalisé
   // (titre + résumé + auteur + titres de mesures + titres de blocs) pour un filtre

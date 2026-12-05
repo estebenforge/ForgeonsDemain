@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { getStore } from "@/lib/db";
-import { currentUserId, requireEditor } from "@/lib/auth/guards";
+import { currentUserId, requireEditor, requireOwner } from "@/lib/auth/guards";
+import { programPatchSchema, versionCommitSchema } from "@/lib/validation";
 import { applyMeasurePatch, detachAncestors } from "@/lib/db/tree-ops";
 import type {
   BlocPatch,
@@ -195,9 +196,17 @@ export async function setPinnedCitizenBudgetAction(input: {
   slug: string;
   budgetId: string | null;
 }): Promise<{ ok: true }> {
-  await requireEditor(input.programId);
-  await getStore().setPinnedCitizenBudget(input.programId, input.budgetId);
-  revalidateProgram(input.slug);
+  await requireOwner(input.programId);
+  const store = getStore();
+  if (input.budgetId !== null) {
+    const budget = await store.getCitizenBudget(input.budgetId);
+    if (!budget || budget.programId !== input.programId) {
+      throw new Error("Cette simulation n'appartient pas à ce programme.");
+    }
+  }
+  const program = await store.getProgramById(input.programId);
+  await store.setPinnedCitizenBudget(input.programId, input.budgetId);
+  revalidateProgram(program?.slug ?? input.slug);
   return { ok: true };
 }
 
@@ -207,8 +216,9 @@ export async function saveAvantProposAction(input: {
   avantPropos: string;
 }): Promise<{ ok: true }> {
   await requireEditor(input.programId);
+  const program = await getStore().getProgramById(input.programId);
   await getStore().updateAvantPropos(input.programId, input.avantPropos);
-  revalidateProgram(input.slug);
+  revalidateProgram(program?.slug ?? input.slug);
   return { ok: true };
 }
 
@@ -217,9 +227,15 @@ export async function saveProgramAction(input: {
   slug: string;
   patch: { title?: string; resume?: string; visibility?: Visibility };
 }): Promise<{ ok: true }> {
-  await requireEditor(input.programId);
-  await getStore().updateProgram(input.programId, input.patch);
-  revalidateProgram(input.slug);
+  const parsed = programPatchSchema.parse(input.patch);
+  if (parsed.visibility !== undefined) {
+    await requireOwner(input.programId);
+  } else {
+    await requireEditor(input.programId);
+  }
+  const program = await getStore().getProgramById(input.programId);
+  await getStore().updateProgram(input.programId, parsed);
+  revalidateProgram(program?.slug ?? input.slug);
   revalidatePath("/decouvrir");
   return { ok: true };
 }
@@ -230,12 +246,13 @@ export async function commitVersionAction(input: {
   increment: number;
   message?: string;
 }): Promise<{ ok: true }> {
-  await requireEditor(input.programId);
+  const parsed = versionCommitSchema.parse(input);
+  await requireEditor(parsed.programId);
   const store = getStore();
-  const prog = await store.getProgramById(input.programId);
+  const prog = await store.getProgramById(parsed.programId);
   if (!prog) return { ok: true };
 
-  const newVersion = nextVersion(prog.version, input.increment);
+  const newVersion = nextVersion(prog.version, parsed.increment);
   const userId = (await currentUserId()) ?? prog.ownerId;
   const snapshot: ProgramVersion = {
     id: randomUUID(),
@@ -244,12 +261,12 @@ export async function commitVersionAction(input: {
     blocs: prog.blocs,
     avantPropos: prog.avantPropos,
     macroBudget: prog.macroBudget,
-    message: input.message,
+    message: parsed.message ?? "",
     createdBy: userId,
     createdAt: new Date().toISOString(),
   };
   await store.commitVersion(snapshot);
-  revalidateProgram(input.slug);
-  revalidatePath(`/programme/${input.slug}/versions`);
+  revalidateProgram(prog.slug);
+  revalidatePath(`/programme/${prog.slug}/versions`);
   return { ok: true };
 }

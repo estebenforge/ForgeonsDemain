@@ -22,21 +22,21 @@ export const ROLE_LABELS: Record<Role, string> = {
 /**
  * Vérifie si `myRole` peut attribuer `newRole` à un utilisateur dont le rôle
  * actuel est `targetCurrentRole` (null = pas encore membre).
+ * Règle stricte : un non-propriétaire ne peut jamais modifier un pair ou un supérieur
+ * (empêche un modérateur de rétrograder un collaborateur puis de le retirer).
  */
 export function canAssignRole(
   myRole: Role,
   targetCurrentRole: Role | null,
   newRole: Role,
 ): boolean {
-  if (myRole === "proprietaire") return true;
-  if (targetCurrentRole === "proprietaire") return false;
-  if (myRole === "collaborateur") {
-    return ["collaborateur", "moderateur", "contributeur"].includes(newRole);
+  if (myRole === "proprietaire") {
+    return assignableRoles(myRole).includes(newRole);
   }
-  if (myRole === "moderateur") {
-    return newRole === "contributeur";
+  if (targetCurrentRole !== null && ROLE_RANK[targetCurrentRole] <= ROLE_RANK[myRole]) {
+    return false;
   }
-  return false;
+  return assignableRoles(myRole).includes(newRole);
 }
 
 /** Vérifie si `myRole` peut retirer un membre dont le rôle est `targetRole`. */

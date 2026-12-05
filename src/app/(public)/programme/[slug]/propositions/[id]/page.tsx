@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { SiteHeader } from "@/components/SiteHeader";
 import { AttestationPills, StarCount } from "@/components/ui";
 import { getStore } from "@/lib/db";
-import { currentUserId, roleFor } from "@/lib/auth/guards";
+import { requireProgramReadBySlug } from "@/lib/auth/guards";
 import type { PropositionState, Role } from "@/types";
 import {
   acceptPropositionAction,
@@ -55,16 +55,11 @@ export default async function PropositionPage({
 }) {
   const { slug, id } = await params;
   const store = getStore();
-  const program = await store.getProgramBySlug(slug);
-  if (!program) notFound();
+  const { program, role, userId: uid } = await requireProgramReadBySlug(slug);
   const prop = await store.getProposition(id);
   if (!prop || prop.programId !== program.id) notFound();
 
-  const [author, uid, role] = await Promise.all([
-    store.getUser(prop.authorId),
-    currentUserId(),
-    roleFor(program.id),
-  ]);
+  const author = await store.getUser(prop.authorId);
 
   // Votes (pertinents seulement quand en-vote, mais on charge toujours pour affichage).
   const [votes, myVote] = await Promise.all([

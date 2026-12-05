@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { SiteHeader } from "@/components/SiteHeader";
 import { AttestationPills, VerifBadge } from "@/components/ui";
 import { EmpreinteRadarClient } from "@/components/EmpreinteRadarClient";
 import { MesureCompareClient } from "@/components/MesureCompareClient";
 import type { MeasureForCompare, CitizenForCompare } from "@/components/MesureCompareClient";
 import { getStore } from "@/lib/db";
+import { requireProgramReadBySlug } from "@/lib/auth/guards";
 import { computeEcologie } from "@/lib/chiffrage";
 import { flattenMeasures } from "@/lib/derived";
 import type { EcoRating } from "@/types";
@@ -35,8 +35,7 @@ export default async function EmpreintePage({
 }) {
   const { slug } = await params;
   const store = getStore();
-  const program = await store.getProgramBySlug(slug);
-  if (!program) notFound();
+  const { program } = await requireProgramReadBySlug(slug);
 
   const costing = await store.getOfficialCosting(program.id, "ecologie");
   if (!costing?.ecologie) {

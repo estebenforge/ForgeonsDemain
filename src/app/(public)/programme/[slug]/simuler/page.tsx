@@ -1,9 +1,8 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { SiteHeader } from "@/components/SiteHeader";
 import { CitizenBudgetCreateForm } from "@/components/CitizenBudgetCreateForm";
 import { getStore } from "@/lib/db";
-import { currentUserId } from "@/lib/auth/guards";
+import { requireProgramReadBySlug } from "@/lib/auth/guards";
 
 export const dynamic = "force-dynamic";
 
@@ -16,13 +15,8 @@ export default async function SimulerPage({
 }) {
   const { slug } = await params;
   const store = getStore();
-  const program = await store.getProgramBySlug(slug);
-  if (!program) notFound();
-
-  const [budgets, userId] = await Promise.all([
-    store.listCitizenBudgets(program.id),
-    currentUserId(),
-  ]);
+  const { program, userId } = await requireProgramReadBySlug(slug);
+  const budgets = await store.listCitizenBudgets(program.id);
 
   // Enrichir avec le rôle de l'utilisateur courant sur chaque simulation
   const withRole = userId

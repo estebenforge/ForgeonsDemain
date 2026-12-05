@@ -1,135 +1,82 @@
 # CLAUDE.md — Forgeons Demain
 
-Contexte projet persistant pour Claude Code. Lire aussi `concept-plateforme-programmes.md` (spec produit complète).
+Contexte technique et règles persistantes pour les agents IA.
+- **Vision & spécification produit complète** : [concept-plateforme-programmes.md](concept-plateforme-programmes.md)
+- **Feuille de route & état actuel** : [roadmap.md](roadmap.md)
+- **Référentiels de chiffrage** : [methodologie/README.md](methodologie/README.md)
+
+---
 
 ## Ce qu'est Forgeons Demain
 
 Plateforme open source, « le GitHub des programmes politiques », à l'échelle nationale française.
-Des candidats et partis construisent, chiffrent et partagent leur programme **en public**, de façon
-modulaire et collaborative (philosophie de forge : propositions, rôles, étoiles, fork, visibilité
-privé→public). Signature du produit : le **double chiffrage** — budget en euros ET impact écologique.
+Des organisations/partis, candidats et collectifs construisent, débattent, chiffrent et partagent leur programme de façon modulaire et collaborative (atelier privé → publication versionnée, débats/forum, propositions votées à seuil, étoiles, fork, double chiffrage **€ + écologie**).
+
+---
 
 ## Principes non négociables (à ne jamais violer dans le code)
 
-- **Pas de fusion automatique.** Le propriétaire accepte/refuse chaque proposition à la main.
-  Machine à états d'une proposition : `proposée → en revue → acceptée / refusée` (retirable par l'auteur).
-  `acceptée` crée une **nouvelle révision** (historique **append-only**, jamais d'écrasement).
-- **Double chiffrage jamais fusionné en un score unique.** € d'un côté, écologie de l'autre.
-- **Écologie = multi-capitaux NON substituables** : CO₂ (t eq), sols artificialisés (m²),
-  biodiversité, eau. Affichés séparément, **jamais compensés** entre eux.
-- **Chiffrage par mesure = indicatif seulement.** L'équilibre réel se calcule sur les pages
-  **Budget** et **Empreinte écologique** (chiffrage d'ensemble), pas en additionnant des mesures.
-- **Le propriétaire fait foi** sur les chiffres ; les simulations alternatives de la communauté
-  restent visibles à côté, votables.
-- **Moteur de chiffrage déterministe et auditable** : calculé côté client contre une **version de
-  méthodologie versionnée**. Jamais un chiffre inventé.
-- **Deux signaux de qualité séparés** : étoiles = popularité/découverte (jamais validation des
-  chiffres) ; attestations d'auditeurs vérifiés = crédibilité.
-- **Visibilité privé → public quasi-irréversible** ; on publie à partir d'une révision choisie.
-- **IA (plus tard, V6/MCP) : rédige du contenu, ne chiffre jamais.** Tout contenu IA est marqué et
-  validé par le propriétaire.
-- **RÈGLE : aucun code spécifique à un hébergeur.** On déploie sur Vercel pour l'instant, mais on
-  n'écrit **jamais** de code qui en dépend. Interdits : les primitives propriétaires (`@vercel/*`,
-  Vercel KV/Postgres/Blob, helpers spécifiques Vercel) dans la logique métier. On reste sur du
-  **Next.js standard et portable**, pour pouvoir basculer d'hébergeur (Cloudflare ou autre) sans
-  rien réécrire. Tout accès à une ressource externe (base, stockage, cron) passe par une **couche
-  d'abstraction** interne, pas par une API liée au fournisseur.
+1. **Pas de fusion silencieuse automatique.** Une proposition passe par `proposée → en débat / en vote → seuil atteint → adoptée / refusée` (retirable par l'auteur tant qu'elle est active). Les règles de vote sont paramétrables par programme (seuil en nombre de « Pour » ou en `%`, minimum de votants optionnel). L'adoption est un acte humain explicite qui crée une **nouvelle révision** (historique **append-only**, jamais d'écrasement).
+2. **Brouillon privé vs révision publiée.** Un programme privé (`visibility: "prive"`) n'est jamais exposé sur `/decouvrir` ni accessible aux non-membres. Une fois publié à partir d'une révision choisie, les éditions ultérieures restent en brouillon jusqu'au commit/publication suivant. Le retour privé → public est quasi-irréversible.
+3. **Double chiffrage jamais fusionné en un score unique.** € d'un côté, écologie de l'autre — **interdiction absolue** de calculer un score écologique agrégé unique (type `ecoScore` additif).
+4. **Écologie en 2 étages, sans compensation entre axes :**
+   - **Étage 1 (systématique, objectif)** : grille **Budget Vert de l'État (6 axes mappés aux 9 limites planétaires)** avec 5 états non compensables (`favorable`, `mixte`, `neutre`, `defavorable`, `non-evalue`), agrégée par axe en **€** et en **nombre de mesures** (les montants défavorables ne sont jamais soustraits des favorables).
+   - **Étage 2 (optionnel, sourcé)** : quantification physique quand des données fiables existent (`CO₂` en Mt/an, `Sols` en ha, `Eau` en Mm³/an), toujours avec unités normalisées.
+5. **Chiffrage transparent et déterministe.** Chaque chiffre ou qualification pointe vers sa source et une version figée de `methodologie/vN/`. Les mesures non encore chiffrées/évaluées sont affichées explicitement comme telles (jamais comptées silencieusement à `0 €`). Le propriétaire fait foi sur le chiffrage officiel ; les contre-chiffrages communautaires restent visibles à côté.
+6. **Deux signaux de qualité séparés** : étoiles = popularité/découverte (jamais validation des chiffres) ; attestations d'auditeurs vérifiés = crédibilité (épinglées à une révision + version de méthodo).
+7. **IA (plus tard, V2/MCP) : rédige du contenu, ne chiffre jamais.** Tout contenu IA est marqué et validé humainement.
+8. **Portabilité stricte : zéro code spécifique à un hébergeur.** Next.js standard + `process.env` + Dockerfile portable. Interdits : `@vercel/*`, bindings propriétaires Cloudflare/Vercel dans la logique métier. Tout accès externe (DB, mail, stockage) passe par une abstraction interne (`src/lib/db/`, etc.).
+9. **Sécurité par défaut en production.** Jamais d'auth `dev` sans mot de passe en prod ; validation runtime (`zod`) obligatoire sur toutes les Server Actions et routes API ; contrôle d'autorisation serveur systématique (jamais faire confiance à un `programId`/`slug` fourni par le client).
+
+---
 
 ## Stack technique
 
-- **Framework** : Next.js (App Router, React, TypeScript strict).
-- **Déploiement (phase prototype)** : **Vercel** (natif Next.js, `git push` → URL de preview par PR).
-  But de cette phase : tester et partager avec une petite communauté, sans surcoût d'infra.
-  ⚠️ **La cible de production reste à décider plus tard** (Cloudflare/OpenNext envisagé pour la
-  résilience et le coût à l'échelle). Ne PAS installer OpenNext / Wrangler à ce stade.
-  Pages publiques en **génération statique** (ISR/SSG) dès maintenant : bon pour le coût *et* portable.
-- **Base (source de vérité)** : **Neon (Postgres)** par défaut — ou **Cloudflare D1 (SQLite)** en
-  alternative tout-Cloudflare. Garder la couche d'accès aux données **abstraite** (choix réversible).
-- **Auth** : **Auth.js** (fournisseurs GitHub/Google), pose les badges de vérification.
-- **Moteur de chiffrage** : librairie TypeScript côté client, déterministe, contre `methodologie/vN/`.
-- **Miroir Git de transparence** : Worker cron exportant les programmes publics vers un dépôt Git public.
+- **Framework** : Next.js `15.5.x` (App Router, React 19, TypeScript `strict`, cible montée Next.js `16.5.x`).
+- **Base de données** :
+  - **Cible production (VPS)** : **PostgreSQL 18** (`infra-postgres:5432`, base `db_politique`) via **Prisma** (`@prisma/adapter-pg`), encapsulé derrière l'interface `DataStore` (`src/lib/db/`). Schéma relationnel normalisé (fin du blob JSON unique `programs.blocs`).
+  - **Actuel (prototype déployé)** : SQLite `@libsql/client` (`/app/.data/forgeons.db`) en cours de migration vers Prisma + Postgres 18.
+- **Auth** : Auth.js v5 (`next-auth`) + fournisseurs **Email Magic Link (MailerSend SMTP/API)**, **Google**, **GitHub** (évolution ultérieure possible vers Better Auth sur Prisma/Postgres).
+- **Moteur de chiffrage** : librairie TypeScript pure et déterministe (`src/lib/chiffrage/`), testée sous Vitest, contre `methodologie/vN/`.
+- **Hébergement actuel** : **VPS Hostinger + Coolify** (`https://forgeonsdemain.inter-sign.com`), conteneur Docker `node:22-slim` (cible `output: "standalone"`), limites `0.5 vCPU` / `384 MiB` / `0 swap`. Protection HTTP Basic Auth Traefik active en pré-lancement.
 
-Architecture : **la base est la source de vérité, Git n'est qu'un miroir de transparence** (export).
-Les lectures publiques sont statiques/cachées ; seules les écritures rares touchent la base.
+---
 
-## Hiérarchie d'un programme
+## Hiérarchie & entités clés
 
 ```
-Programme
-├── Avant-propos
-├── Bloc → Chapitre → Intention → Mesure
-│                     (Intention porte « le sens » = le pourquoi)
-│                     (une Mesure clé ★ par intention)
+Organisation (Parti / Collectif / Candidat)
+└── Programme (règles de vote, visibilité, révision publiée, forked_from)
+    ├── Avant-propos
+    ├── Bloc (référents optionnels) → Chapitre → Intention (sens + mesure clé ★) → Mesure
+    │                                                                               ├── Chiffrage € structuré + liens entre mesures
+    │                                                                               ├── Qualification Budget Vert (6 axes) + physique optionnel
+    │                                                                               └── Sources (http/https validées)
+    ├── Vues dérivées (référencent measureId, zéro duplication) : Top mesures, Premiers jours
+    ├── Débats / Forum (fils généraux + fils contextuels par Bloc/Chapitre/Intention/Mesure)
+    ├── Propositions (diff calculé serveur, vote à seuil paramétrable, adoption → ProgramVersion)
+    ├── Simulations citoyennes & Attestations d'auditeurs
+    └── Étoiles (programme ou mesure)
 ```
-Vues dérivées (référencent les mesures, ne les dupliquent pas) : « Top X des mesures »,
-« Premiers jours de mandat ».
 
-## Modèle de données (entités)
-
-`USER` (badge), `PROGRAM` (owner, visibility, forked_from), `BLOC` → `CHAPTER` → `INTENTION`
-(key_measure) → `MEASURE` (copied_from = provenance snapshot), `COSTING` (kind budget|éco,
-is_official, methodology_version), `METHODOLOGY` (version), `PROPOSITION` (state), `ATTESTATION`
-(auditor, costing, stance), `STAR` (cible = programme ou mesure), `MEMBERSHIP` (role :
-propriétaire / collaborateur / contributeur / auditeur).
-
-## MVP — par où commencer
-
-**L'éditeur de programme** (blocs → mesures + double chiffrage indicatif + mesure clé ★).
-Ordre suggéré : (1) layout + arborescence avec données factices, sans backend ; (2) brancher la
-base ; (3) le double chiffrage indicatif ; (4) l'aperçu public. Construire **écran par écran** à
-partir des wireframes dans `design/`.
-
-## Conventions
-
-- UI en **français**. TypeScript strict.
-- **Portabilité d'abord** (voir la règle dans les principes) : Next.js standard, zéro API propriétaire.
-- Couche d'accès données abstraite (`src/lib/db/`) : l'app parle à une interface, pas directement à
-  un fournisseur — pour rester réversible (Neon, D1, autre).
-- Pareil pour stockage/cron/mail : passer par une petite abstraction interne, jamais un SDK d'hébergeur.
-- Pages publiques en **SSG/ISR** (statique) : bon pour le coût, la vitesse, et la portabilité.
-- Variables d'environnement standard (`process.env`), pas de bindings spécifiques à une plateforme
-  dans le code métier.
-- Note pour plus tard : la cible de production (ex. Cloudflare/OpenNext) ajoutera ses propres
-  contraintes (taille de bundle, runtime) — on les traitera au moment de la bascule, pas maintenant.
+---
 
 ## Commandes
 
 ```bash
-# Scaffold initial : Next.js standard (PAS de create-cloudflare à ce stade)
-npx create-next-app@latest forgeons-demain   # TypeScript, App Router
-
-npm run dev                    # dev local
-npm run build                  # build de production standard Next.js
-# Déploiement : connecter le dépôt Git à Vercel (git push → déploiement + preview par PR),
-# ou en CLI : npx vercel   /   npx vercel --prod
+npm run dev          # serveur de développement local
+npm run build        # build production standard Next.js
+npm run start        # démarrage production
+npm run typecheck    # tsc --noEmit
+npm run lint         # ESLint (flat config)
+npm run test         # Vitest (moteur chiffrage, diff, permissions)
 ```
 
-## Structure de dépôt cible
+---
 
-```
-forgeons-demain/
-├── CLAUDE.md
-├── concept-plateforme-programmes.md    # spec produit
-├── next.config.ts                      # config Next.js standard (pas de config d'hébergeur ici)
-├── design/                             # wireframes exportés (PNG)
-├── methodologie/                       # référentiels de chiffrage versionnés
-│   ├── v1/{budget.json, ecologie.json}
-│   └── README.md
-├── src/
-│   ├── app/
-│   │   ├── (public)/                   # pages publiques (SSG + cache)
-│   │   │   ├── programme/[slug]/
-│   │   │   ├── programme/[slug]/budget/
-│   │   │   ├── programme/[slug]/empreinte/
-│   │   │   └── decouvrir/
-│   │   ├── (app)/editeur/[programId]/  # espace authentifié
-│   │   └── api/                        # routes API
-│   ├── lib/
-│   │   ├── db/{schema.ts, client.ts, queries/}   # accès données abstrait
-│   │   ├── auth/                       # Auth.js
-│   │   └── chiffrage/{budget.ts, ecologie.ts, types.ts}  # moteur déterministe
-│   ├── components/
-│   └── types/
-└── (plus tard) miroir Git de transparence : cron d'export des programmes publics
-    — via une abstraction interne, hébergeur-agnostique (cron Vercel ou Worker Cloudflare)
-```
+## Conventions
+
+- UI et textes métier en **français**. TypeScript `strict: true`.
+- Validation runtime (`zod`) sur toutes les Server Actions et API routes.
+- Toute mutation de données passe par `getStore()` (`src/lib/db/`) — aucun appel Prisma/SQL direct dans les composants ou pages.
+- Pages publiques : cache contrôlé (jamais de `force-static` exposant des données privées ou figeant un seed mémoire au build Docker).

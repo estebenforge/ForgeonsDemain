@@ -1,31 +1,20 @@
 # Méthodologie de chiffrage — référentiels versionnés
 
-Le moteur de chiffrage (`src/lib/chiffrage/`) est **déterministe et auditable** : il ne
-produit jamais un chiffre inventé. Il calcule les totaux d'un chiffrage d'ensemble
-(Budget, Empreinte écologique) **contre une version figée** de méthodologie stockée ici.
+Le moteur de chiffrage (`src/lib/chiffrage/`) est **déterministe et auditable** : mêmes entrées + même version de méthodologie = mêmes sorties. Il ne produit jamais de chiffre inventé.
 
-## Principe
+## Principe de versioning
 
-Chaque chiffrage d'ensemble (`COSTING`) référence une `version` de méthodologie
-(`v1`, `v2`, …). Le calcul est **rejouable** : mêmes entrées + même version =
-mêmes sorties. Si la méthodologie change, on crée une **nouvelle version** ; les
-chiffrages existants restent rattachés à leur version d'origine (reproductibilité),
-et les attestations d'auditeurs qui les visent restent valides tant que la version
-ne bouge pas.
+Chaque chiffrage ou évaluation référence une version figée (`v1`, `v2`, …) :
+- `v1/` — référentiel initial prototype (4 capitaux physiques). Conservé pour compatibilité ascendante.
+- `v2/` *(cible MVP)* — **Budget structuré normalisé** + **Écologie en 2 étages** :
+  1. **Étage 1 (systématique)** : grille du **Budget Vert de l'État** (6 axes mappés aux 9 limites planétaires, 5 états non compensables : `favorable`, `mixte`, `neutre`, `defavorable`, `non-evalue`, critères objectifs I4CE / PLF / Taxonomie UE).
+  2. **Étage 2 (optionnel, sourcé)** : quantification physique normalisée (`CO₂` en Mt/an, `Sols` en ha, `Eau` en Mm³/an) basée sur la Base Carbone ADEME, le CEREMA (ZAN) et les Agences de l'eau.
 
-## Contenu d'une version
+Quand une méthodologie évolue, on crée une nouvelle version (`v3/`, …) sans modifier les anciennes : les révisions publiées et les attestations d'auditeurs restent reproductibles et traçables.
 
-- `budget.json` — hypothèses macro (croissance, inflation, prix du CO₂, élasticités)
-  et paramètres de trajectoire. Sources : PLF, data.gouv.fr, INSEE.
-- `ecologie.json` — facteurs d'émission et paramètres multi-capitaux
-  (CO₂ en t eq, sols en m², biodiversité, eau). Source principale : Base Carbone ADEME,
-  « budget vert » de l'État, indicateurs d'artificialisation.
-
-## Règles non négociables (voir CLAUDE.md)
+## Règles non négociables (voir `CLAUDE.md`)
 
 - **€ et écologie ne sont jamais fusionnés** en un score unique.
-- **Les capitaux écologiques ne se compensent pas** entre eux (CO₂, sols, biodiversité, eau
-  sont calculés et affichés séparément).
-- Le chiffrage **par mesure** est indicatif ; l'équilibre réel se calcule **au niveau de
-  l'ensemble** (ces référentiels), jamais en additionnant des mesures isolées.
-- Chaque chiffre doit rester **traçable jusqu'à sa source** (clé de facteur → référentiel).
+- **Zéro compensation entre axes écologiques** (et zéro compensation entre mesures favorables et défavorables sur un même axe : les montants et décomptes défavorables restent affichés séparément).
+- **Transparence des manques** : une mesure non chiffrée (`null`) ou `non-evalue` est comptabilisée explicitement comme telle, jamais assimilée à `0 €` ou `neutre`.
+- **Traçabilité** : chaque chiffre ou qualification doit pouvoir citer sa source (`http`/`https`) et sa clé de référentiel.

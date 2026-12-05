@@ -54,10 +54,15 @@ export async function getReadyClient(): Promise<Client> {
   const db = getClient();
   if (!ready) {
     ready = (async () => {
+      await db.execute("PRAGMA journal_mode = WAL");
+      await db.execute("PRAGMA busy_timeout = 5000");
       await db.executeMultiple(SCHEMA_SQL);
       await migrate(db);
       await seedIfEmpty(db);
-    })();
+    })().catch((err) => {
+      ready = null;
+      throw err;
+    });
   }
   await ready;
   return db;

@@ -1,17 +1,10 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { SiteHeader } from "@/components/SiteHeader";
 import { StarCount } from "@/components/ui";
-import { getStore } from "@/lib/db";
+import { requireProgramReadBySlug } from "@/lib/auth/guards";
 import { topMeasuresByStars, attesteCount } from "@/lib/derived";
 
-export const dynamic = "force-static";
-
-export async function generateStaticParams() {
-  const store = getStore();
-  const programs = await store.listPrograms();
-  return programs.map((p) => ({ slug: p.slug }));
-}
+export const dynamic = "force-dynamic";
 
 // Écran 08 — Top mesures du programme / classement interne.
 // Deux tris distincts (étoiles vs attestations), jamais fusionnés en un score.
@@ -21,9 +14,7 @@ export default async function TopMesuresPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const store = getStore();
-  const program = await store.getProgramBySlug(slug);
-  if (!program) notFound();
+  const { program } = await requireProgramReadBySlug(slug);
 
   const rows = topMeasuresByStars(program);
 

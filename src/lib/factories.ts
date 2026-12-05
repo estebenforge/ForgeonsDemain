@@ -67,7 +67,7 @@ export function newProgram(): Program {
     title: "Nouveau programme",
     ownerId: "",
     visibility: "prive",
-    version: "v0.1",
+    version: "0.1",
     avantPropos: "",
     resume: "Programme en cours de rédaction.",
     stars: 0,

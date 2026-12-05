@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { Source } from "@/types";
+import { safeHttpUrl } from "@/lib/validation";
 
 // Éditeur de sources/citations réutilisable sur tous les nœuds de l'arbre.
 // Sources stockées dans le JSON du nœud (pas de table dédiée — inutile au MVP).
@@ -18,7 +19,9 @@ export function SourcesEditor({
 
   function add() {
     if (!label.trim()) return;
-    onChange([...list, { label: label.trim(), url: url.trim() || undefined }]);
+    const cleanedUrl = url.trim() ? safeHttpUrl(url) : undefined;
+    if (url.trim() && !cleanedUrl) return;
+    onChange([...list, { label: label.trim(), url: cleanedUrl }]);
     setLabel("");
     setUrl("");
   }
@@ -38,11 +41,13 @@ export function SourcesEditor({
 
       {list.length > 0 && (
         <div className="mb-2 space-y-1">
-          {list.map((s, i) => (
+          {list.map((s, i) => {
+            const href = safeHttpUrl(s.url);
+            return (
             <div key={i} className="flex items-center gap-2 rounded-lg border border-trait bg-creme-100 px-3 py-1.5 text-sm">
-              {s.url ? (
+              {href ? (
                 <a
-                  href={s.url}
+                  href={href}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex-1 truncate text-verifie underline"
@@ -60,7 +65,8 @@ export function SourcesEditor({
                 ✕
               </button>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -98,11 +104,12 @@ export function SourcesList({ sources }: { sources?: Source[] }) {
   if (!sources?.length) return null;
   return (
     <div className="mt-2 flex flex-wrap gap-1.5">
-      {sources.map((s, i) =>
-        s.url ? (
+      {sources.map((s, i) => {
+        const href = safeHttpUrl(s.url);
+        return href ? (
           <a
             key={i}
-            href={s.url}
+            href={href}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1 rounded border border-verifie/30 bg-verifie/5 px-2 py-0.5 text-[11px] text-verifie hover:underline"
@@ -116,8 +123,8 @@ export function SourcesList({ sources }: { sources?: Source[] }) {
           >
             📎 {s.label}
           </span>
-        ),
-      )}
+        );
+      })}
     </div>
   );
 }

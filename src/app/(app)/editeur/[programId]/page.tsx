@@ -25,6 +25,7 @@ export default async function EditeurPage({
   // Contrôle d'accès : seuls propriétaire/collaborateur éditent.
   const role = await roleFor(program.id);
   if (!canEdit(role)) {
+    if (program.visibility === "prive" && !role) notFound();
     return <AccesRefuse slug={program.slug} programId={program.id} title={program.title} />;
   }
 

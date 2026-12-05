@@ -1,4 +1,5 @@
-import type { Role } from "@/types";
+import { notFound } from "next/navigation";
+import type { Program, Role } from "@/types";
 import { getStore } from "@/lib/db";
 import { auth } from "./index";
 import {
@@ -9,8 +10,17 @@ import {
 
 // Gardes d'autorisation, côté serveur uniquement.
 
-// Ré-exporte les helpers de permissions pour les Server Actions qui les importent depuis ici.
 export { assignableRoles, canAssignRole, canRemoveMember };
+
+/** Valide un chemin de redirection interne (empêche les open-redirects). */
+export function safeRedirectPath(raw: string | null | undefined, fallback = "/decouvrir"): string {
+  if (!raw) return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\")) {
+    return fallback;
+  }
+  return trimmed;
+}
 
 /** Session courante → id de domaine (ou null si non connecté). */
 export async function currentUserId(): Promise<string | null> {
@@ -30,11 +40,39 @@ export function canEdit(role: Role | null): boolean {
   return role === "proprietaire" || role === "collaborateur";
 }
 
+/** Vérifie si l'utilisateur courant a le droit de lire un programme (public OU membre). */
+export async function canReadProgram(program: Program): Promise<{
+  allowed: boolean;
+  role: Role | null;
+  userId: string | null;
+}> {
+  const userId = await currentUserId();
+  const role = userId ? await getStore().getRole(program.id, userId) : null;
+  if (program.visibility === "public") {
+    return { allowed: true, role, userId };
+  }
+  const allowed = role !== null || (userId !== null && program.ownerId === userId);
+  return { allowed, role, userId };
+}
+
 /**
- * Exige un rôle d'édition sur le programme, sinon lève. À appeler en tête de
- * chaque Server Action d'écriture — le contrôle d'accès est ainsi côté serveur,
- * jamais seulement dans l'UI.
+ * Charge un programme par slug et applique le contrôle de visibilité privé/public.
+ * Retourne `notFound()` (jamais `403`) si absent ou privé non autorisé,
+ * afin de ne jamais révéler l'existence d'un brouillon privé.
  */
+export async function requireProgramReadBySlug(slug: string): Promise<{
+  program: Program;
+  role: Role | null;
+  userId: string | null;
+}> {
+  const program = await getStore().getProgramBySlug(slug);
+  if (!program) notFound();
+  const access = await canReadProgram(program);
+  if (!access.allowed) notFound();
+  return { program, role: access.role, userId: access.userId };
+}
+
+/** Exige un rôle d'édition sur le programme, sinon lève. */
 export async function requireEditor(programId: string): Promise<void> {
   const role = await roleFor(programId);
   if (!canEdit(role)) {
@@ -42,21 +80,18 @@ export async function requireEditor(programId: string): Promise<void> {
   }
 }
 
-/** Exige un utilisateur connecté (tout le monde peut proposer). Renvoie son id. */
+/** Exige un utilisateur connecté. Renvoie son id. */
 export async function requireAuth(): Promise<string> {
   const uid = await currentUserId();
   if (!uid) throw new Error("Connexion requise.");
   return uid;
 }
 
-/**
- * Exige le rôle propriétaire : « le propriétaire engage le programme » (accepter/
- * refuser une proposition). Jamais de fusion automatique.
- */
+/** Exige le rôle propriétaire sur ce programme. */
 export async function requireOwner(programId: string): Promise<void> {
   const role = await roleFor(programId);
   if (role !== "proprietaire") {
-    throw new Error("Seul le proprietaire peut accepter ou refuser une proposition.");
+    throw new Error("Accès refusé : action réservée au propriétaire du programme.");
   }
 }
 
@@ -68,7 +103,7 @@ export async function requireModerator(programId: string): Promise<Role> {
     role !== "collaborateur" &&
     role !== "moderateur"
   ) {
-    throw new Error("Droits insuffisants pour gerer la communaute.");
+    throw new Error("Droits insuffisants pour gérer la communauté.");
   }
   return role;
 }

@@ -1,16 +1,50 @@
 import type { NextConfig } from "next";
 
-// Config Next.js standard et portable — aucune primitive spécifique à un hébergeur
-// (voir la règle de portabilité dans CLAUDE.md). La cible de production reste à
-// décider : on n'ajoute donc ni adaptateur ni binding propriétaire ici.
+const securityHeaders = [
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  {
+    key: "Permissions-Policy",
+    value: "camera=(), microphone=(), geolocation=(), interest-cohort=()",
+  },
+  {
+    key: "Strict-Transport-Security",
+    value: "max-age=31536000; includeSubDomains",
+  },
+  {
+    key: "Content-Security-Policy",
+    value: [
+      "default-src 'self'",
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: https:",
+      "font-src 'self' data:",
+      "connect-src 'self'",
+      "frame-ancestors 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+    ].join("; "),
+  },
+];
+
+// Config Next.js standard et portable — zéro primitive spécifique à un hébergeur.
 const nextConfig: NextConfig = {
+  output: "standalone",
+  poweredByHeader: false,
   reactStrictMode: true,
   typescript: {
     ignoreBuildErrors: false,
   },
-  // Le driver SQLite est un module natif : on le laisse hors du bundle serveur
-  // (il n'est jamais importé côté client — l'accès données reste serveur).
-  serverExternalPackages: ["@libsql/client", "libsql"],
+  serverExternalPackages: ["@libsql/client", "libsql", "pg", "@prisma/adapter-pg"],
+  async headers() {
+    return [
+      {
+        source: "/(.*)",
+        headers: securityHeaders,
+      },
+    ];
+  },
 };
 
 export default nextConfig;

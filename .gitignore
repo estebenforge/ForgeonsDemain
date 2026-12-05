@@ -8,4 +8,5 @@ next-env.d.ts
 .DS_Store
 .vercel
 /.data
+/src/generated/prisma
 .claude/settings.local.json

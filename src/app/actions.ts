@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getStore } from "@/lib/db";
-import { currentUserId, requireEditor, requireOwner } from "@/lib/auth/guards";
+import { canReadProgram, currentUserId, requireEditor, requireOwner } from "@/lib/auth/guards";
 import { newProgram } from "@/lib/factories";
 import { findNode } from "@/lib/db/tree-ops";
 import { cloneBloc, cloneChapter, cloneIntention, cloneMeasure } from "@/lib/fork";
@@ -54,6 +54,10 @@ export async function forkSubtreeAction(input: {
 
   const source = await store.getProgramBySlug(input.sourceSlug);
   if (!source) return;
+  const sourceAccess = await canReadProgram(source);
+  if (!sourceAccess.allowed) {
+    throw new Error("Accès refusé : impossible de piocher dans un programme privé.");
+  }
   const found = findNode(source.blocs, input.nodeId);
   if (!found) return;
 

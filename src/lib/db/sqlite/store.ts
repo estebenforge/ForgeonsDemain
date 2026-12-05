@@ -27,7 +27,7 @@ import type {
   Visibility,
   VoteValue,
 } from "@/types";
-import type { DataStore } from "../types";
+import type { DataStore, OAuthUserInput } from "../types";
 import {
   addChapterTree,
   addIntentionTree,
@@ -167,9 +167,23 @@ function mapVersion(r: Row): ProgramVersion {
 }
 
 export class SqliteStore implements DataStore {
+  async ping(): Promise<boolean> {
+    const db = await getReadyClient();
+    await db.execute("SELECT 1");
+    return true;
+  }
+
   async listPrograms(): Promise<Program[]> {
     const db = await getReadyClient();
     const { rows } = await db.execute("SELECT * FROM programs ORDER BY stars DESC");
+    return rows.map(mapProgram);
+  }
+
+  async listPublicPrograms(): Promise<Program[]> {
+    const db = await getReadyClient();
+    const { rows } = await db.execute(
+      "SELECT * FROM programs WHERE visibility = 'public' ORDER BY stars DESC",
+    );
     return rows.map(mapProgram);
   }
 
@@ -227,25 +241,32 @@ export class SqliteStore implements DataStore {
 
   async deleteProgram(programId: string): Promise<void> {
     const db = await getReadyClient();
-    // Supprimer d'abord les membres des simulations citoyennes (FK via citizen_budget_id)
-    await db.execute({
-      sql: `DELETE FROM citizen_budget_members WHERE citizen_budget_id IN
-            (SELECT id FROM citizen_budgets WHERE program_id = ?)`,
-      args: [programId],
-    });
     await db.batch(
       [
-        "memberships",
-        "costings",
-        "simulations",
-        "evaluations",
-        "propositions",
-        "citizen_budgets",
-        "programs",
-      ].map((table) => ({
-        sql: `DELETE FROM ${table} WHERE ${table === "programs" ? "id" : "program_id"} = ?`,
-        args: [programId],
-      })),
+        {
+          sql: `DELETE FROM citizen_budget_members WHERE citizen_budget_id IN
+                (SELECT id FROM citizen_budgets WHERE program_id = ?)`,
+          args: [programId],
+        },
+        {
+          sql: `DELETE FROM proposition_votes WHERE proposition_id IN
+                (SELECT id FROM propositions WHERE program_id = ?)`,
+          args: [programId],
+        },
+        ...[
+          "program_versions",
+          "memberships",
+          "costings",
+          "simulations",
+          "evaluations",
+          "propositions",
+          "citizen_budgets",
+          "programs",
+        ].map((table) => ({
+          sql: `DELETE FROM ${table} WHERE ${table === "programs" ? "id" : "program_id"} = ?`,
+          args: [programId],
+        })),
+      ],
       "write",
     );
   }
@@ -280,10 +301,24 @@ export class SqliteStore implements DataStore {
   async getUserByEmail(email: string): Promise<User | null> {
     const db = await getReadyClient();
     const { rows } = await db.execute({
-      sql: "SELECT * FROM users WHERE email = ? LIMIT 1",
-      args: [email],
+      sql: "SELECT * FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1",
+      args: [email.trim()],
     });
     return rows[0] ? mapUser(rows[0]) : null;
+  }
+
+  async upsertOAuthUser(input: OAuthUserInput): Promise<User> {
+    const existing = await this.getUserByEmail(input.email);
+    if (existing) return existing;
+    const db = await getReadyClient();
+    const id = `u-${crypto.randomUUID().slice(0, 12)}`;
+    const email = input.email.trim().toLowerCase();
+    const name = input.name || email.split("@")[0] || "Utilisateur";
+    await db.execute({
+      sql: "INSERT INTO users (id, name, email, badge, verified) VALUES (?, ?, ?, ?, ?)",
+      args: [id, name, email, "anonyme", 0],
+    });
+    return { id, name, email, badge: "anonyme", verified: false };
   }
 
   async listUsers(): Promise<User[]> {

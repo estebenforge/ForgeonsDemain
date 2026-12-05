@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { SiteHeader } from "@/components/SiteHeader";
 import { ProgramPagesNav } from "@/components/ProgramPagesNav";
 import { DoubleChiffrage } from "@/components/DoubleChiffrage";
@@ -7,15 +6,10 @@ import { ProgramAuthorActions } from "@/components/ProgramAuthorActions";
 import { ProgramBlocsView } from "@/components/ProgramBlocsView";
 import { StarCount, VerifBadge } from "@/components/ui";
 import { getStore } from "@/lib/db";
+import { requireProgramReadBySlug } from "@/lib/auth/guards";
 import { computeBudget, computeEcologie } from "@/lib/chiffrage";
 
-export const dynamic = "force-static";
-
-export async function generateStaticParams() {
-  const store = getStore();
-  const programs = await store.listPrograms();
-  return programs.map((p) => ({ slug: p.slug }));
-}
+export const dynamic = "force-dynamic";
 
 // Écran 02 — Vue publique d'un programme (lecture).
 export default async function ProgramPage({
@@ -25,8 +19,7 @@ export default async function ProgramPage({
 }) {
   const { slug } = await params;
   const store = getStore();
-  const program = await store.getProgramBySlug(slug);
-  if (!program) notFound();
+  const { program } = await requireProgramReadBySlug(slug);
 
   const owner = await store.getUser(program.ownerId);
   const propositions = await store.listPropositions(program.id);

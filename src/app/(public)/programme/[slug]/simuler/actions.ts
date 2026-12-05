@@ -1,8 +1,10 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { currentUserId } from "@/lib/auth/guards";
+import { canReadProgram, currentUserId } from "@/lib/auth/guards";
 import { getStore } from "@/lib/db";
+import { citizenBudgetCreateSchema } from "@/lib/validation";
 import type { CitizenMeasureOverride, MacroBudget } from "@/types";
 
 function revalidate(slug: string, budgetId?: string) {
@@ -19,16 +21,26 @@ export async function createCitizenBudgetAction(input: {
   const userId = await currentUserId();
   if (!userId) return { ok: false, error: "Connexion requise." };
 
-  const id = `cb-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const budget = await getStore().createCitizenBudget({
+  const parsed = citizenBudgetCreateSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Données de simulation invalides." };
+
+  const store = getStore();
+  const program = await store.getProgramById(parsed.data.programId);
+  if (!program) return { ok: false, error: "Programme introuvable." };
+
+  const access = await canReadProgram(program);
+  if (!access.allowed) return { ok: false, error: "Accès refusé sur ce programme." };
+
+  const id = `cb-${randomUUID().slice(0, 12)}`;
+  const budget = await store.createCitizenBudget({
     id,
-    programId: input.programId,
-    programSlug: input.programSlug,
+    programId: program.id,
+    programSlug: program.slug,
     ownerId: userId,
-    title: input.title,
-    description: input.description,
+    title: parsed.data.title,
+    description: parsed.data.description,
   });
-  revalidate(input.programSlug, budget.id);
+  revalidate(program.slug, budget.id);
   return { ok: true, id: budget.id };
 }
 
@@ -40,11 +52,15 @@ export async function saveOverridesAction(input: {
   const userId = await currentUserId();
   if (!userId) return { ok: false, error: "Connexion requise." };
 
-  const role = await getStore().getCitizenBudgetRole(input.budgetId, userId);
+  const store = getStore();
+  const role = await store.getCitizenBudgetRole(input.budgetId, userId);
   if (!role) return { ok: false, error: "Accès refusé." };
 
-  await getStore().updateCitizenBudget(input.budgetId, { overrides: input.overrides });
-  revalidate(input.programSlug, input.budgetId);
+  const budget = await store.getCitizenBudget(input.budgetId);
+  if (!budget) return { ok: false, error: "Simulation introuvable." };
+
+  await store.updateCitizenBudget(input.budgetId, { overrides: input.overrides });
+  revalidate(budget.programSlug, input.budgetId);
   return { ok: true };
 }
 
@@ -56,11 +72,15 @@ export async function saveCitizenMacroAction(input: {
   const userId = await currentUserId();
   if (!userId) return { ok: false, error: "Connexion requise." };
 
-  const role = await getStore().getCitizenBudgetRole(input.budgetId, userId);
+  const store = getStore();
+  const role = await store.getCitizenBudgetRole(input.budgetId, userId);
   if (!role) return { ok: false, error: "Accès refusé." };
 
-  await getStore().updateCitizenBudget(input.budgetId, { macro: input.macro });
-  revalidate(input.programSlug, input.budgetId);
+  const budget = await store.getCitizenBudget(input.budgetId);
+  if (!budget) return { ok: false, error: "Simulation introuvable." };
+
+  await store.updateCitizenBudget(input.budgetId, { macro: input.macro });
+  revalidate(budget.programSlug, input.budgetId);
   return { ok: true };
 }
 
@@ -71,11 +91,15 @@ export async function deleteCitizenBudgetAction(input: {
   const userId = await currentUserId();
   if (!userId) return { ok: false, error: "Connexion requise." };
 
-  const role = await getStore().getCitizenBudgetRole(input.budgetId, userId);
-  if (role !== "proprietaire") return { ok: false, error: "Seul le propriétaire peut supprimer." };
+  const store = getStore();
+  const role = await store.getCitizenBudgetRole(input.budgetId, userId);
+  if (role !== "proprietaire") {
+    return { ok: false, error: "Seul le propriétaire peut supprimer." };
+  }
 
-  await getStore().deleteCitizenBudget(input.budgetId);
-  revalidate(input.programSlug);
+  const budget = await store.getCitizenBudget(input.budgetId);
+  await store.deleteCitizenBudget(input.budgetId);
+  revalidate(budget?.programSlug ?? input.programSlug);
   return { ok: true };
 }
 
@@ -87,14 +111,18 @@ export async function addMemberAction(input: {
   const userId = await currentUserId();
   if (!userId) return { ok: false, error: "Connexion requise." };
 
-  const role = await getStore().getCitizenBudgetRole(input.budgetId, userId);
-  if (role !== "proprietaire") return { ok: false, error: "Seul le propriétaire peut gérer les membres." };
+  const store = getStore();
+  const role = await store.getCitizenBudgetRole(input.budgetId, userId);
+  if (role !== "proprietaire") {
+    return { ok: false, error: "Seul le propriétaire peut gérer les membres." };
+  }
 
-  const target = await getStore().getUserByEmail(input.userEmail);
+  const target = await store.getUserByEmail(input.userEmail);
   if (!target) return { ok: false, error: "Aucun compte trouvé pour cet e-mail." };
 
-  await getStore().addCitizenBudgetMember(input.budgetId, target.id, "contributeur");
-  revalidate(input.programSlug, input.budgetId);
+  const budget = await store.getCitizenBudget(input.budgetId);
+  await store.addCitizenBudgetMember(input.budgetId, target.id, "contributeur");
+  revalidate(budget?.programSlug ?? input.programSlug, input.budgetId);
   return { ok: true };
 }
 
@@ -106,10 +134,18 @@ export async function removeMemberAction(input: {
   const userId = await currentUserId();
   if (!userId) return { ok: false, error: "Connexion requise." };
 
-  const role = await getStore().getCitizenBudgetRole(input.budgetId, userId);
-  if (role !== "proprietaire") return { ok: false, error: "Seul le propriétaire peut gérer les membres." };
+  if (input.memberId === userId) {
+    return { ok: false, error: "Le propriétaire ne peut pas se retirer lui-même." };
+  }
 
-  await getStore().removeCitizenBudgetMember(input.budgetId, input.memberId);
-  revalidate(input.programSlug, input.budgetId);
+  const store = getStore();
+  const role = await store.getCitizenBudgetRole(input.budgetId, userId);
+  if (role !== "proprietaire") {
+    return { ok: false, error: "Seul le propriétaire peut gérer les membres." };
+  }
+
+  const budget = await store.getCitizenBudget(input.budgetId);
+  await store.removeCitizenBudgetMember(input.budgetId, input.memberId);
+  revalidate(budget?.programSlug ?? input.programSlug, input.budgetId);
   return { ok: true };
 }

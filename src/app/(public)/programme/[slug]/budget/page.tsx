@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { SiteHeader } from "@/components/SiteHeader";
 import { MacroBudgetPanel } from "@/components/MacroBudgetPanel";
 import { BudgetTabsClient } from "@/components/BudgetTabsClient";
@@ -7,7 +6,7 @@ import type { CitizenBudgetSummary } from "@/components/BudgetTabsClient";
 import { MesureCompareClient } from "@/components/MesureCompareClient";
 import type { MeasureForCompare, CitizenForCompare } from "@/components/MesureCompareClient";
 import { getStore } from "@/lib/db";
-import { roleFor } from "@/lib/auth/guards";
+import { requireProgramReadBySlug } from "@/lib/auth/guards";
 import { sumMeasures, DEFAULT_MACRO } from "@/lib/chiffrage/macro";
 import { flattenMeasures } from "@/lib/derived";
 import type { EcoRating } from "@/types";
@@ -27,13 +26,8 @@ export default async function BudgetPage({
   const { slug } = await params;
   const store = getStore();
 
-  const program = await store.getProgramBySlug(slug);
-  if (!program) notFound();
-
-  const [citizenBudgets, role] = await Promise.all([
-    store.listCitizenBudgets(program.id),
-    roleFor(program.id),
-  ]);
+  const { program, role } = await requireProgramReadBySlug(slug);
+  const citizenBudgets = await store.listCitizenBudgets(program.id);
 
   const isOwner = role === "proprietaire";
   const naive = sumMeasures(program);

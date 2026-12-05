@@ -1,0 +1,900 @@
+// Forgeons Demain — Schéma PostgreSQL 18 normalisé (db_politique)
+// Encapsulé derrière src/lib/db/DataStore (jamais importé directement dans les pages/composants).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum UserBadge {
+  candidat
+  expert
+  association
+  anonyme
+}
+
+enum OrganizationRole {
+  admin
+  membre
+}
+
+enum ProgramRole {
+  proprietaire
+  collaborateur
+  referent
+  moderateur
+  contributeur
+  auditeur
+}
+
+enum InvitationScope {
+  organization
+  program
+}
+
+enum Visibility {
+  prive
+  public
+}
+
+enum VoteMode {
+  COUNT
+  PERCENT
+}
+
+enum PropositionsPolicy {
+  membres_uniquement
+  ouvert_a_tous
+}
+
+enum MeasureStatus {
+  idee
+  redaction
+  a_chiffrer
+  relecture
+  validee
+}
+
+enum BudgetStatus {
+  non_chiffre
+  sans_impact_budgetaire
+  chiffre
+}
+
+enum BudgetKind {
+  depense
+  recette
+  redeploiement
+}
+
+enum BudgetHorizon {
+  annuel
+  mandat
+  ponctuel
+}
+
+enum BudgetUnit {
+  EUR
+  KEUR
+  MEUR
+  MDEUR
+}
+
+enum MeasureRelationType {
+  financee_par
+  depend_de
+  en_tension_avec
+}
+
+// Budget Vert de l'État — 6 axes mappés aux 9 limites planétaires (non compensables)
+enum BudgetVertAxis {
+  climat_attenuation
+  climat_adaptation
+  eau
+  economie_circulaire
+  pollutions
+  biodiversite_sols
+}
+
+enum BudgetVertState {
+  favorable
+  mixte
+  neutre
+  defavorable
+  non_evalue
+}
+
+enum PremiersJoursPhase {
+  jour_1
+  semaine_1
+  cent_jours
+}
+
+enum ThreadTargetType {
+  bloc
+  chapter
+  intention
+  measure
+  proposition
+}
+
+enum ThreadScope {
+  interne
+  public
+}
+
+enum ThreadStatus {
+  ouvert
+  resolu
+  verrouille
+}
+
+enum PropositionKind {
+  nouvelle_mesure
+  modifier_mesure
+  supprimer_mesure
+  nouvelle_intention
+  modifier_intention
+  nouveau_chapitre
+  modifier_chapitre
+  nouveau_bloc
+  modifier_bloc
+  modifier_avant_propos
+  modifier_chiffrage
+}
+
+enum PropositionTargetType {
+  program
+  bloc
+  chapter
+  intention
+  measure
+}
+
+enum PropositionState {
+  proposee
+  en_debat
+  en_vote
+  seuil_atteint
+  adoptee
+  refusee
+  retiree
+}
+
+enum VoteValue {
+  oui
+  non
+}
+
+enum StarTargetType {
+  program
+  measure
+}
+
+enum CitizenBudgetRole {
+  proprietaire
+  contributeur
+}
+
+enum AttestationTargetType {
+  program
+  measure
+}
+
+enum AttestationAspect {
+  budget
+  ecologie
+}
+
+enum AttestationStance {
+  atteste
+  reserve
+  conteste
+}
+
+enum NotificationType {
+  proposition_creee
+  proposition_vote
+  proposition_seuil_atteint
+  proposition_adoptee
+  proposition_refusee
+  thread_reponse
+  mention
+  attestation_ajoutee
+  invitation_acceptee
+  role_modifie
+}
+
+// ============================================================================
+// 1. AUTH & ORGANISATIONS
+// ============================================================================
+
+model User {
+  id            String    @id @default(cuid())
+  name          String
+  email         String?   @unique
+  emailVerified DateTime? @map("email_verified")
+  image         String?
+  badge         UserBadge @default(anonyme)
+  verified      Boolean   @default(false)
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  oauthAccounts          OAuthAccount[]
+  organizationMembers    OrganizationMember[]
+  ownedPrograms          Program[]             @relation("ProgramOwner")
+  programMembers         ProgramMember[]
+  blocReferents          BlocReferent[]
+  createdInvitations     InvitationLink[]      @relation("InvitationCreator")
+  createdVersions        ProgramVersion[]      @relation("VersionCreator")
+  authoredThreads        Thread[]              @relation("ThreadAuthor")
+  resolvedThreads        Thread[]              @relation("ThreadResolver")
+  comments               Comment[]             @relation("CommentAuthor")
+  authoredPropositions   Proposition[]         @relation("PropositionAuthor")
+  decidedPropositions    Proposition[]         @relation("PropositionDecider")
+  propositionVotes       PropositionVote[]
+  stars                  Star[]
+  ownedCitizenBudgets    CitizenBudget[]       @relation("CitizenBudgetOwner")
+  citizenBudgetMembers   CitizenBudgetMember[]
+  attestations           Attestation[]         @relation("AttestationAuditor")
+  notifications          Notification[]        @relation("NotificationRecipient")
+  triggeredNotifications Notification[]        @relation("NotificationActor")
+
+  @@index([verified, badge])
+  @@map("users")
+}
+
+model OAuthAccount {
+  id                String   @id @default(cuid())
+  userId            String   @map("user_id")
+  type              String
+  provider          String
+  providerAccountId String   @map("provider_account_id")
+  refreshToken      String?  @map("refresh_token") @db.Text
+  accessToken       String?  @map("access_token") @db.Text
+  expiresAt         Int?     @map("expires_at")
+  tokenType         String?  @map("token_type")
+  scope             String?
+  idToken           String?  @map("id_token") @db.Text
+  sessionState      String?  @map("session_state")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@map("oauth_accounts")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@id([identifier, token])
+  @@index([expires])
+  @@map("verification_tokens")
+}
+
+model Organization {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  name        String
+  description String?  @db.Text
+  logoUrl     String?  @map("logo_url")
+  websiteUrl  String?  @map("website_url")
+  verified    Boolean  @default(false)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  members     OrganizationMember[]
+  programs    Program[]
+  invitations InvitationLink[]
+
+  @@map("organizations")
+}
+
+model OrganizationMember {
+  organizationId String           @map("organization_id")
+  userId         String           @map("user_id")
+  role           OrganizationRole @default(membre)
+  joinedAt       DateTime         @default(now()) @map("joined_at")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([organizationId, userId])
+  @@index([userId])
+  @@map("organization_members")
+}
+
+model InvitationLink {
+  id               String            @id @default(cuid())
+  code             String            @unique
+  scope            InvitationScope
+  organizationId   String?           @map("organization_id")
+  programId        String?           @map("program_id")
+  organizationRole OrganizationRole? @map("organization_role")
+  programRole      ProgramRole?      @map("program_role")
+  scopedBlocIds    String[]          @default([]) @map("scoped_bloc_ids")
+  createdById      String            @map("created_by_id")
+  expiresAt        DateTime          @map("expires_at")
+  maxUses          Int?              @map("max_uses")
+  useCount         Int               @default(0) @map("use_count")
+  revokedAt        DateTime?         @map("revoked_at")
+  createdAt        DateTime          @default(now()) @map("created_at")
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  program      Program?      @relation(fields: [programId], references: [id], onDelete: Cascade)
+  createdBy    User          @relation("InvitationCreator", fields: [createdById], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([programId])
+  @@index([expiresAt])
+  @@map("invitation_links")
+}
+
+// ============================================================================
+// 2. PROGRAMMES & HIÉRARCHIE ÉDITORIALE NORMALISÉE
+// ============================================================================
+
+model Program {
+  id                    String             @id @default(cuid())
+  slug                  String             @unique
+  title                 String
+  resume                String             @default("") @db.Text
+  avantPropos           String             @default("") @map("avant_propos") @db.Text
+  organizationId        String?            @map("organization_id")
+  ownerId               String             @map("owner_id")
+  visibility            Visibility         @default(prive)
+  publishedAt           DateTime?          @map("published_at")
+  publishedVersionId    String?            @unique @map("published_version_id")
+  previewTokenHash      String?            @unique @map("preview_token_hash")
+  previewTokenExpiresAt DateTime?          @map("preview_token_expires_at")
+  forkedFromProgramId   String?            @map("forked_from_program_id")
+  versionLabel          String             @default("0.1") @map("version_label")
+  starsCount            Int                @default(0) @map("stars_count")
+  forksCount            Int                @default(0) @map("forks_count")
+  revision              Int                @default(1)
+
+  // Règles d'adoption des propositions (vote à seuil simple)
+  voteMode             VoteMode           @default(COUNT) @map("vote_mode")
+  voteThresholdCount   Int                @default(10) @map("vote_threshold_count")
+  voteThresholdPercent Int                @default(60) @map("vote_threshold_percent")
+  voteMinVoters        Int?               @map("vote_min_voters")
+  voteDurationDays     Int?               @map("vote_duration_days")
+  propositionsPolicy   PropositionsPolicy @default(membres_uniquement) @map("propositions_policy")
+
+  macroBudget           Json?   @map("macro_budget")
+  pinnedCitizenBudgetId String? @unique @map("pinned_citizen_budget_id")
+  methodologyVersion    String  @default("v2") @map("methodology_version")
+  legacyCostings        Json?   @map("legacy_costings")
+  legacySimulations     Json?   @map("legacy_simulations")
+  legacyEvaluations     Json?   @map("legacy_evaluations")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  organization        Organization?        @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  owner               User                 @relation("ProgramOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  publishedVersion    ProgramVersion?      @relation("ProgramPublishedVersion", fields: [publishedVersionId], references: [id], onDelete: SetNull)
+  forkedFromProgram   Program?             @relation("ProgramForks", fields: [forkedFromProgramId], references: [id], onDelete: SetNull)
+  forks               Program[]            @relation("ProgramForks")
+  pinnedCitizenBudget CitizenBudget?       @relation("ProgramPinnedCitizenBudget", fields: [pinnedCitizenBudgetId], references: [id], onDelete: SetNull)
+
+  members        ProgramMember[]
+  blocs          Bloc[]
+  premiersJours  PremiersJoursEntry[]
+  versions       ProgramVersion[]     @relation("ProgramVersions")
+  threads        Thread[]
+  propositions   Proposition[]
+  citizenBudgets CitizenBudget[]      @relation("ProgramCitizenBudgets")
+  attestations   Attestation[]
+  invitations    InvitationLink[]
+  notifications  Notification[]
+
+  @@index([organizationId])
+  @@index([ownerId])
+  @@index([visibility, publishedAt])
+  @@index([forkedFromProgramId])
+  @@map("programs")
+}
+
+model ProgramMember {
+  programId String      @map("program_id")
+  userId    String      @map("user_id")
+  role      ProgramRole
+  createdAt DateTime    @default(now()) @map("created_at")
+  updatedAt DateTime    @updatedAt @map("updated_at")
+
+  program Program @relation(fields: [programId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([programId, userId])
+  @@index([userId])
+  @@index([programId, role])
+  @@map("program_members")
+}
+
+model BlocReferent {
+  blocId     String   @map("bloc_id")
+  userId     String   @map("user_id")
+  assignedAt DateTime @default(now()) @map("assigned_at")
+
+  bloc Bloc @relation(fields: [blocId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([blocId, userId])
+  @@index([userId])
+  @@map("bloc_referents")
+}
+
+model Bloc {
+  id                 String   @id @default(cuid())
+  programId          String   @map("program_id")
+  title              String
+  intro              String?  @db.Text
+  order              Int      @default(0)
+  reuses             Int      @default(0)
+  sources            Json     @default("[]")
+  copiedFromBlocId   String?  @map("copied_from_bloc_id")
+  copiedFromSnapshot Json?    @map("copied_from_snapshot")
+  revision           Int      @default(1)
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  program        Program        @relation(fields: [programId], references: [id], onDelete: Cascade)
+  copiedFromBloc Bloc?          @relation("BlocCopies", fields: [copiedFromBlocId], references: [id], onDelete: SetNull)
+  copies         Bloc[]         @relation("BlocCopies")
+  chapters       Chapter[]
+  referents      BlocReferent[]
+
+  @@index([programId, order])
+  @@index([copiedFromBlocId])
+  @@map("blocs")
+}
+
+model Chapter {
+  id                  String   @id @default(cuid())
+  blocId              String   @map("bloc_id")
+  title               String
+  intro               String?  @db.Text
+  order               Int      @default(0)
+  reuses              Int      @default(0)
+  sources             Json     @default("[]")
+  copiedFromChapterId String?  @map("copied_from_chapter_id")
+  copiedFromSnapshot  Json?    @map("copied_from_snapshot")
+  revision            Int      @default(1)
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  bloc              Bloc        @relation(fields: [blocId], references: [id], onDelete: Cascade)
+  copiedFromChapter Chapter?    @relation("ChapterCopies", fields: [copiedFromChapterId], references: [id], onDelete: SetNull)
+  copies            Chapter[]   @relation("ChapterCopies")
+  intentions        Intention[]
+
+  @@index([blocId, order])
+  @@index([copiedFromChapterId])
+  @@map("chapters")
+}
+
+model Intention {
+  id                    String   @id @default(cuid())
+  chapterId             String   @map("chapter_id")
+  title                 String
+  sens                  String   @db.Text
+  keyMeasureId          String?  @unique @map("key_measure_id")
+  order                 Int      @default(0)
+  reuses                Int      @default(0)
+  sources               Json     @default("[]")
+  copiedFromIntentionId String?  @map("copied_from_intention_id")
+  copiedFromSnapshot    Json?    @map("copied_from_snapshot")
+  revision              Int      @default(1)
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  chapter             Chapter     @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  keyMeasure          Measure?    @relation("IntentionKeyMeasure", fields: [keyMeasureId], references: [id], onDelete: SetNull)
+  measures            Measure[]   @relation("IntentionMeasures")
+  copiedFromIntention Intention?  @relation("IntentionCopies", fields: [copiedFromIntentionId], references: [id], onDelete: SetNull)
+  copies              Intention[] @relation("IntentionCopies")
+
+  @@index([chapterId, order])
+  @@index([copiedFromIntentionId])
+  @@map("intentions")
+}
+
+model Measure {
+  id                  String        @id @default(cuid())
+  intentionId         String        @map("intention_id")
+  title               String
+  body                String        @default("") @db.Text
+  order               Int           @default(0)
+  status              MeasureStatus @default(idee)
+  starsCount          Int           @default(0) @map("stars_count")
+  reuses              Int           @default(0)
+  revision            Int           @default(1)
+
+  // Provenance fork/pioche
+  copiedFromMeasureId String? @map("copied_from_measure_id")
+  copiedFromSnapshot  Json?   @map("copied_from_snapshot")
+
+  // Volet 1 — Budget structuré normalisé en € canoniques (>= 0 ; direction portée par budgetKind)
+  budgetStatus      BudgetStatus   @default(non_chiffre) @map("budget_status")
+  budgetAmountEur   Decimal?       @map("budget_amount_eur") @db.Decimal(18, 0)
+  budgetMinEur      Decimal?       @map("budget_min_eur") @db.Decimal(18, 0)
+  budgetMaxEur      Decimal?       @map("budget_max_eur") @db.Decimal(18, 0)
+  budgetDisplayUnit BudgetUnit?    @map("budget_display_unit")
+  budgetKind        BudgetKind?    @map("budget_kind")
+  budgetHorizon     BudgetHorizon? @map("budget_horizon")
+  budgetYearOffset  Int?           @map("budget_year_offset")
+  budgetNote        String?        @map("budget_note") @db.Text
+
+  // Volet 2 / Étage 2 — Quantification physique optionnelle sourcée (zéro ecoScore)
+  co2TonnesPerYear Decimal? @map("co2_tonnes_per_year") @db.Decimal(16, 2)
+  co2SourceUrl     String?  @map("co2_source_url")
+  solsHa           Decimal? @map("sols_ha") @db.Decimal(12, 2)
+  solsSourceUrl    String?  @map("sols_source_url")
+  eauMm3PerYear    Decimal? @map("eau_mm3_per_year") @db.Decimal(12, 4)
+  eauSourceUrl     String?  @map("eau_source_url")
+
+  // Compatibilité v1 temporaire jusqu'au Sprint 3 (chiffrage v2)
+  legacyCosting  Json?    @map("legacy_costing")
+  isFeatured     Boolean  @default(false) @map("is_featured")
+  featuredOrder  Int?     @map("featured_order")
+  smartObjective Json?    @map("smart_objective")
+  sources        Json     @default("[]")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  intention            Intention                @relation("IntentionMeasures", fields: [intentionId], references: [id], onDelete: Cascade)
+  keyForIntention      Intention?               @relation("IntentionKeyMeasure")
+  copiedFromMeasure    Measure?                 @relation("MeasureCopies", fields: [copiedFromMeasureId], references: [id], onDelete: SetNull)
+  copies               Measure[]                @relation("MeasureCopies")
+  outgoingRelations    MeasureRelation[]        @relation("MeasureRelationSource")
+  incomingRelations    MeasureRelation[]        @relation("MeasureRelationTarget")
+  ecoAssessments       MeasureEcoAssessment[]
+  premiersJoursEntries PremiersJoursEntry[]
+  citizenOverrides     CitizenMeasureOverride[]
+
+  @@index([intentionId, order])
+  @@index([status])
+  @@index([copiedFromMeasureId])
+  @@map("measures")
+}
+
+model MeasureRelation {
+  id              String              @id @default(cuid())
+  sourceMeasureId String              @map("source_measure_id")
+  targetMeasureId String              @map("target_measure_id")
+  type            MeasureRelationType
+  note            String?             @db.Text
+  createdAt       DateTime            @default(now()) @map("created_at")
+
+  sourceMeasure Measure @relation("MeasureRelationSource", fields: [sourceMeasureId], references: [id], onDelete: Cascade)
+  targetMeasure Measure @relation("MeasureRelationTarget", fields: [targetMeasureId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceMeasureId, targetMeasureId, type])
+  @@index([targetMeasureId])
+  @@map("measure_relations")
+}
+
+// Volet 2 / Étage 1 — Grille Budget Vert (6 axes × 5 états non compensables ; omis = neutre)
+model MeasureEcoAssessment {
+  id                 String          @id @default(cuid())
+  measureId          String          @map("measure_id")
+  axis               BudgetVertAxis
+  state              BudgetVertState @default(neutre)
+  justification      String?         @db.Text
+  sourceUrl          String?         @map("source_url")
+  methodologyVersion String          @default("v2") @map("methodology_version")
+  updatedAt          DateTime        @updatedAt @map("updated_at")
+
+  measure Measure @relation(fields: [measureId], references: [id], onDelete: Cascade)
+
+  @@unique([measureId, axis])
+  @@index([axis, state])
+  @@map("measure_eco_assessments")
+}
+
+// ============================================================================
+// 3. VUES DÉRIVÉES & VERSIONING APPEND-ONLY
+// ============================================================================
+
+model PremiersJoursEntry {
+  id          String             @id @default(cuid())
+  programId   String             @map("program_id")
+  measureId   String?            @map("measure_id")
+  phase       PremiersJoursPhase
+  vehicule    String
+  legacyLabel String?            @map("legacy_label")
+  order       Int                @default(0)
+  createdAt   DateTime           @default(now()) @map("created_at")
+  updatedAt   DateTime           @updatedAt @map("updated_at")
+
+  program Program  @relation(fields: [programId], references: [id], onDelete: Cascade)
+  measure Measure? @relation(fields: [measureId], references: [id], onDelete: Cascade)
+
+  @@index([programId, phase, order])
+  @@index([measureId])
+  @@map("premiers_jours_entries")
+}
+
+model ProgramVersion {
+  id            String   @id @default(cuid())
+  programId     String   @map("program_id")
+  versionNumber Int      @map("version_number")
+  label         String
+  isPublished   Boolean  @default(false) @map("is_published")
+  commitMessage String?  @map("commit_message") @db.Text
+  snapshot      Json
+  propositionId String?  @unique @map("proposition_id")
+  createdById   String   @map("created_by_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  program             Program       @relation("ProgramVersions", fields: [programId], references: [id], onDelete: Cascade)
+  publishedForProgram Program?      @relation("ProgramPublishedVersion")
+  proposition         Proposition?  @relation("PropositionAdoptionVersion", fields: [propositionId], references: [id], onDelete: SetNull)
+  createdBy           User          @relation("VersionCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  attestations        Attestation[]
+
+  @@unique([programId, versionNumber])
+  @@unique([programId, label])
+  @@index([programId, createdAt])
+  @@index([programId, isPublished])
+  @@map("program_versions")
+}
+
+// ============================================================================
+// 4. FORUM / DÉBATS CONTEXTUELS & PROPOSITIONS
+// ============================================================================
+
+model Thread {
+  id                     String            @id @default(cuid())
+  programId              String            @map("program_id")
+  authorId               String            @map("author_id")
+  title                  String
+  body                   String            @db.Text
+  targetType             ThreadTargetType? @map("target_type")
+  targetId               String?           @map("target_id")
+  scope                  ThreadScope       @default(interne)
+  status                 ThreadStatus      @default(ouvert)
+  pinned                 Boolean           @default(false)
+  resolvedById           String?           @map("resolved_by_id")
+  resolvedAt             DateTime?         @map("resolved_at")
+  convertedPropositionId String?           @unique @map("converted_proposition_id")
+  createdAt              DateTime          @default(now()) @map("created_at")
+  updatedAt              DateTime          @updatedAt @map("updated_at")
+
+  program              Program      @relation(fields: [programId], references: [id], onDelete: Cascade)
+  author               User         @relation("ThreadAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  resolvedBy           User?        @relation("ThreadResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  convertedProposition Proposition? @relation("ThreadConvertedProposition", fields: [convertedPropositionId], references: [id], onDelete: SetNull)
+  comments             Comment[]
+
+  @@index([programId, scope, status, pinned, createdAt])
+  @@index([programId, targetType, targetId])
+  @@index([authorId])
+  @@map("threads")
+}
+
+model Comment {
+  id          String   @id @default(cuid())
+  threadId    String   @map("thread_id")
+  authorId    String   @map("author_id")
+  parentId    String?  @map("parent_id")
+  body        String   @db.Text
+  isModerated Boolean  @default(false) @map("is_moderated")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  thread  Thread    @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  author  User      @relation("CommentAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  parent  Comment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: SetNull)
+  replies Comment[] @relation("CommentReplies")
+
+  @@index([threadId, createdAt])
+  @@index([parentId])
+  @@index([authorId])
+  @@map("comments")
+}
+
+model Proposition {
+  id            String                @id @default(cuid())
+  programId     String                @map("program_id")
+  number        Int
+  authorId      String                @map("author_id")
+  kind          PropositionKind
+  targetType    PropositionTargetType @map("target_type")
+  targetId      String                @map("target_id")
+  targetLabel   String                @map("target_label")
+  baseRevision  Int?                  @map("base_revision")
+  title         String
+  rationale     String?               @db.Text
+  payload       Json
+  diff          Json
+  state         PropositionState      @default(proposee)
+  refusalReason String?               @map("refusal_reason") @db.Text
+  voteClosesAt  DateTime?             @map("vote_closes_at")
+  decidedById   String?               @map("decided_by_id")
+  decidedAt     DateTime?             @map("decided_at")
+  createdAt     DateTime              @default(now()) @map("created_at")
+  updatedAt     DateTime              @updatedAt @map("updated_at")
+
+  program        Program           @relation(fields: [programId], references: [id], onDelete: Cascade)
+  author         User              @relation("PropositionAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  decidedBy      User?             @relation("PropositionDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+  votes          PropositionVote[]
+  adoptedVersion ProgramVersion?   @relation("PropositionAdoptionVersion")
+  sourceThread   Thread?           @relation("ThreadConvertedProposition")
+
+  @@unique([programId, number])
+  @@index([programId, state, createdAt])
+  @@index([programId, targetType, targetId])
+  @@index([authorId])
+  @@index([state, voteClosesAt])
+  @@map("propositions")
+}
+
+model PropositionVote {
+  propositionId String    @map("proposition_id")
+  userId        String    @map("user_id")
+  vote          VoteValue
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  proposition Proposition @relation(fields: [propositionId], references: [id], onDelete: Cascade)
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([propositionId, userId])
+  @@index([userId])
+  @@map("proposition_votes")
+}
+
+// ============================================================================
+// 5. ÉTOILES, SIMULATIONS CITOYENNES, ATTESTATIONS, NOTIFICATIONS
+// ============================================================================
+
+model Star {
+  id         String         @id @default(cuid())
+  userId     String         @map("user_id")
+  targetType StarTargetType @map("target_type")
+  targetId   String         @map("target_id")
+  createdAt  DateTime       @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, targetType, targetId])
+  @@index([targetType, targetId])
+  @@map("stars")
+}
+
+model CitizenBudget {
+  id          String   @id @default(cuid())
+  programId   String   @map("program_id")
+  ownerId     String   @map("owner_id")
+  title       String
+  description String?  @db.Text
+  macroBudget Json?    @map("macro_budget")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  program         Program                  @relation("ProgramCitizenBudgets", fields: [programId], references: [id], onDelete: Cascade)
+  pinnedByProgram Program?                 @relation("ProgramPinnedCitizenBudget")
+  owner           User                     @relation("CitizenBudgetOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members         CitizenBudgetMember[]
+  overrides       CitizenMeasureOverride[]
+
+  @@index([programId, createdAt])
+  @@index([ownerId])
+  @@map("citizen_budgets")
+}
+
+model CitizenBudgetMember {
+  citizenBudgetId String            @map("citizen_budget_id")
+  userId          String            @map("user_id")
+  role            CitizenBudgetRole
+  createdAt       DateTime          @default(now()) @map("created_at")
+
+  citizenBudget CitizenBudget @relation(fields: [citizenBudgetId], references: [id], onDelete: Cascade)
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([citizenBudgetId, userId])
+  @@index([userId])
+  @@map("citizen_budget_members")
+}
+
+model CitizenMeasureOverride {
+  id              String @id @default(cuid())
+  citizenBudgetId String @map("citizen_budget_id")
+  measureId       String @map("measure_id")
+
+  budgetStatus      BudgetStatus?  @map("budget_status")
+  budgetAmountEur   Decimal?       @map("budget_amount_eur") @db.Decimal(18, 0)
+  budgetDisplayUnit BudgetUnit?    @map("budget_display_unit")
+  budgetKind        BudgetKind?    @map("budget_kind")
+  budgetHorizon     BudgetHorizon? @map("budget_horizon")
+  budgetYearOffset  Int?           @map("budget_year_offset")
+
+  // Surcharge Budget Vert par axe (null = hérite de l'état officiel ; ZÉRO ecoScore)
+  ecoClimatAttenuation  BudgetVertState? @map("eco_climat_attenuation")
+  ecoClimatAdaptation   BudgetVertState? @map("eco_climat_adaptation")
+  ecoEau                BudgetVertState? @map("eco_eau")
+  ecoEconomieCirculaire BudgetVertState? @map("eco_economie_circulaire")
+  ecoPollutions         BudgetVertState? @map("eco_pollutions")
+  ecoBiodiversiteSols   BudgetVertState? @map("eco_biodiversite_sols")
+
+  co2TonnesPerYear Decimal? @map("co2_tonnes_per_year") @db.Decimal(16, 2)
+  solsHa           Decimal? @map("sols_ha") @db.Decimal(12, 2)
+  eauMm3PerYear    Decimal? @map("eau_mm3_per_year") @db.Decimal(12, 4)
+
+  // Compatibilité v1 temporaire jusqu'au Sprint 3
+  legacyOverride Json?    @map("legacy_override")
+  note           String?  @db.Text
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  citizenBudget CitizenBudget @relation(fields: [citizenBudgetId], references: [id], onDelete: Cascade)
+  measure       Measure       @relation(fields: [measureId], references: [id], onDelete: Cascade)
+
+  @@unique([citizenBudgetId, measureId])
+  @@index([measureId])
+  @@map("citizen_measure_overrides")
+}
+
+model Attestation {
+  id                 String                @id @default(cuid())
+  programId          String                @map("program_id")
+  programVersionId   String                @map("program_version_id")
+  auditorId          String                @map("auditor_id")
+  targetType         AttestationTargetType @map("target_type")
+  targetId           String                @map("target_id")
+  aspect             AttestationAspect
+  stance             AttestationStance
+  methodologyVersion String                @map("methodology_version")
+  rationale          String                @db.Text
+  sources            Json                  @default("[]")
+  createdAt          DateTime              @default(now()) @map("created_at")
+  updatedAt          DateTime              @updatedAt @map("updated_at")
+
+  program        Program        @relation(fields: [programId], references: [id], onDelete: Cascade)
+  programVersion ProgramVersion @relation(fields: [programVersionId], references: [id], onDelete: Cascade)
+  auditor        User           @relation("AttestationAuditor", fields: [auditorId], references: [id], onDelete: Restrict)
+
+  @@unique([auditorId, programVersionId, targetType, targetId, aspect])
+  @@index([programId, programVersionId])
+  @@index([targetType, targetId, aspect])
+  @@index([auditorId])
+  @@map("attestations")
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String           @map("user_id")
+  actorId   String?          @map("actor_id")
+  programId String?          @map("program_id")
+  type      NotificationType
+  title     String
+  body      String?          @db.Text
+  linkUrl   String?          @map("link_url")
+  payload   Json?
+  readAt    DateTime?        @map("read_at")
+  emailedAt DateTime?        @map("emailed_at")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  user    User     @relation("NotificationRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  actor   User?    @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+  program Program? @relation(fields: [programId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+  @@index([programId])
+  @@map("notifications")
+}

@@ -176,10 +176,23 @@ export function diffBlocs(from: Bloc[], to: Bloc[]): ProgramDiff {
   return { structural, measures: entries, stats };
 }
 
-/** Incrément d'une version flottante avec arrondi sur 2 décimales max. */
+/** Normalise une chaîne de version (retire tout préfixe "v" parasite). */
+export function normalizeVersion(raw: string): string {
+  const cleaned = raw.trim().replace(/^v+/i, "");
+  const n = Number.parseFloat(cleaned);
+  if (!Number.isFinite(n) || n < 0) return "0.1";
+  const rounded = Math.round(n * 100) / 100;
+  return rounded % 1 === 0 ? `${rounded}.0` : String(rounded);
+}
+
+/** Incrément strictement positif d'une version avec arrondi sur 2 décimales max. */
 export function nextVersion(current: string, increment: number): string {
-  const base = parseFloat(current) || 1.0;
+  if (!Number.isFinite(increment) || increment <= 0 || increment > 100) {
+    throw new Error("L'incrément de version doit être strictement positif.");
+  }
+  const cleaned = current.trim().replace(/^v+/i, "");
+  const parsed = Number.parseFloat(cleaned);
+  const base = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0.0;
   const next = Math.round((base + increment) * 100) / 100;
-  // Toujours afficher au moins un chiffre après la virgule (ex. "2" → "2.0")
   return next % 1 === 0 ? `${next}.0` : String(next);
 }

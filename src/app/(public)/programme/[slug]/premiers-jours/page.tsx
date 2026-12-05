@@ -1,18 +1,9 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { SiteHeader } from "@/components/SiteHeader";
-import { getStore } from "@/lib/db";
+import { requireProgramReadBySlug } from "@/lib/auth/guards";
 import type { PremiersJoursPhase } from "@/types";
 
-export const dynamic = "force-static";
-
-export async function generateStaticParams() {
-  const store = getStore();
-  const programs = await store.listPrograms();
-  return programs
-    .filter((p) => p.premiersJours)
-    .map((p) => ({ slug: p.slug }));
-}
+export const dynamic = "force-dynamic";
 
 const PHASES: { key: PremiersJoursPhase; titre: string; sous: string }[] = [
   { key: "jour-1", titre: "Jour 1", sous: "décrets & signaux immédiats" },
@@ -36,9 +27,7 @@ export default async function PremiersJoursPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const store = getStore();
-  const program = await store.getProgramBySlug(slug);
-  if (!program) notFound();
+  const { program } = await requireProgramReadBySlug(slug);
   if (!program.premiersJours) {
     return (
       <>

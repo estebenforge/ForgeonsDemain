@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 import { SiteHeader } from "@/components/SiteHeader";
 import {
   ProposerForm,
@@ -7,8 +7,7 @@ import {
   type IntentionLite,
   type MeasureLite,
 } from "@/components/ProposerForm";
-import { getStore } from "@/lib/db";
-import { currentUserId } from "@/lib/auth/guards";
+import { requireProgramReadBySlug } from "@/lib/auth/guards";
 import { flattenMeasures } from "@/lib/derived";
 import type { PropositionKind } from "@/types";
 
@@ -31,12 +30,9 @@ export default async function ProposerPage({
 }) {
   const { slug } = await params;
   const sp = await searchParams;
-  const store = getStore();
-  const program = await store.getProgramBySlug(slug);
-  if (!program) notFound();
+  const { program, userId: uid } = await requireProgramReadBySlug(slug);
 
   // « Tout le monde peut proposer » — mais il faut être connecté.
-  const uid = await currentUserId();
   if (!uid) redirect(`/connexion?next=/programme/${slug}/proposer`);
 
   const flat = flattenMeasures(program);

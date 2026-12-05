@@ -1,8 +1,7 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { SiteHeader } from "@/components/SiteHeader";
 import { getStore } from "@/lib/db";
-import { currentUserId, roleFor } from "@/lib/auth/guards";
+import { requireProgramReadBySlug } from "@/lib/auth/guards";
 import type { PropositionState, Role } from "@/types";
 import { putToVoteAction, acceptPropositionAction, refusePropositionAction } from "./actions";
 
@@ -47,14 +46,8 @@ export default async function PropositionsListPage({
 }) {
   const { slug } = await params;
   const store = getStore();
-  const program = await store.getProgramBySlug(slug);
-  if (!program) notFound();
-
-  const [propositions, uid, role] = await Promise.all([
-    store.listPropositions(program.id),
-    currentUserId(),
-    roleFor(program.id),
-  ]);
+  const { program, role, userId: uid } = await requireProgramReadBySlug(slug);
+  const propositions = await store.listPropositions(program.id);
 
   // Décompte des votes pour les propositions en-vote.
   const voteCounts: Record<string, { oui: number; non: number }> = {};

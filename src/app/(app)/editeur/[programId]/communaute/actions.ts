@@ -11,8 +11,10 @@ import {
 } from "@/lib/auth/guards";
 import type { Role } from "@/types";
 
+import { roleSchema } from "@/lib/validation";
+
 function revalidateCommunaute(slug: string, programId: string) {
-  revalidatePath(`/programme/${slug}/communaute`);
+  revalidatePath(`/programme/${slug}`);
   revalidatePath(`/editeur/${programId}/communaute`);
 }
 
@@ -29,21 +31,27 @@ export async function setMemberRoleAction(input: {
     return { error: "Vous ne pouvez pas modifier votre propre rôle." };
   }
 
+  const parsedRole = roleSchema.safeParse(input.newRole);
+  if (!parsedRole.success) return { error: "Rôle invalide." };
+
   const store = getStore();
+  const program = await store.getProgramById(input.programId);
+  if (!program) return { error: "Programme introuvable." };
+  if (input.targetUserId === program.ownerId) {
+    return { error: "Le propriétaire fondateur du programme ne peut pas être rétrogradé." };
+  }
+
   const targetMembership = (await store.listMemberships(input.programId)).find(
     (m) => m.userId === input.targetUserId,
   );
   const targetCurrentRole = targetMembership?.role ?? null;
 
-  if (!canAssignRole(myRole, targetCurrentRole, input.newRole)) {
+  if (!canAssignRole(myRole, targetCurrentRole, parsedRole.data)) {
     return { error: "Vous n'avez pas les droits pour attribuer ce rôle." };
   }
-  if (!assignableRoles(myRole).includes(input.newRole)) {
-    return { error: "Rôle non autorisé pour votre niveau." };
-  }
 
-  await store.setMemberRole(input.programId, input.targetUserId, input.newRole);
-  revalidateCommunaute(input.slug, input.programId);
+  await store.setMemberRole(input.programId, input.targetUserId, parsedRole.data);
+  revalidateCommunaute(program.slug, input.programId);
   return { ok: true };
 }
 
@@ -60,6 +68,12 @@ export async function removeMemberAction(input: {
   }
 
   const store = getStore();
+  const program = await store.getProgramById(input.programId);
+  if (!program) return { error: "Programme introuvable." };
+  if (input.targetUserId === program.ownerId) {
+    return { error: "Le propriétaire fondateur ne peut pas être retiré." };
+  }
+
   const targetMembership = (await store.listMemberships(input.programId)).find(
     (m) => m.userId === input.targetUserId,
   );
@@ -70,7 +84,7 @@ export async function removeMemberAction(input: {
   }
 
   await store.removeMember(input.programId, input.targetUserId);
-  revalidateCommunaute(input.slug, input.programId);
+  revalidateCommunaute(program.slug, input.programId);
   return { ok: true };
 }
 

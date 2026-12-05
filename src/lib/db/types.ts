@@ -32,8 +32,22 @@ import type {
 // directement à un fournisseur (voir CLAUDE.md : couche abstraite, choix réversible
 // entre Neon/D1/autre). L'implémentation en mémoire (données factices) satisfait le
 // même contrat que satisfera plus tard un adaptateur Postgres/SQLite.
+export interface OAuthUserInput {
+  provider: string;
+  providerAccountId: string;
+  email: string;
+  name: string;
+  image?: string | null;
+  emailVerified: Date | null;
+}
+
 export interface DataStore {
+  /** Vérifie la connectivité de la base de données (/api/health). */
+  ping(): Promise<boolean>;
+
   listPrograms(): Promise<Program[]>;
+  /** Uniquement les programmes avec visibility === "public" (jamais de brouillons privés). */
+  listPublicPrograms(): Promise<Program[]>;
   getProgramBySlug(slug: string): Promise<Program | null>;
   getProgramById(id: string): Promise<Program | null>;
 
@@ -54,6 +68,8 @@ export interface DataStore {
 
   getUser(id: string): Promise<User | null>;
   getUserByEmail(email: string): Promise<User | null>;
+  /** Crée ou relie un utilisateur OAuth vérifié (table oauth_accounts + users). */
+  upsertOAuthUser(input: OAuthUserInput): Promise<User>;
   listUsers(): Promise<User[]>;
 
   /** Rôle d'un utilisateur sur un programme (null s'il n'est pas membre). */

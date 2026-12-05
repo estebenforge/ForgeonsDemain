@@ -14,7 +14,7 @@ import type {
   User,
   VoteValue,
 } from "@/types";
-import type { DataStore } from "./types";
+import type { DataStore, OAuthUserInput } from "./types";
 import type {
   Bloc,
   Chapter,
@@ -58,8 +58,16 @@ import {
 // Satisfait exactement le contrat de l'interface : un adaptateur Neon/D1 ultérieur
 // se substituera ici sans toucher au reste de l'application.
 export class MemoryStore implements DataStore {
+  async ping(): Promise<boolean> {
+    return true;
+  }
+
   async listPrograms(): Promise<Program[]> {
     return PROGRAMS;
+  }
+
+  async listPublicPrograms(): Promise<Program[]> {
+    return PROGRAMS.filter((p) => p.visibility === "public");
   }
 
   async getProgramBySlug(slug: string): Promise<Program | null> {
@@ -97,6 +105,9 @@ export class MemoryStore implements DataStore {
     purge(SIMULATIONS, (s) => s.programId !== programId);
     purge(EVALUATIONS, (e) => e.programId !== programId);
     purge(PROPOSITIONS, (p) => p.programId !== programId);
+    const propIds = PROPOSITIONS.filter((p) => p.programId === programId).map((p) => p.id);
+    purge(PROPOSITION_VOTES, (v) => !propIds.includes(v.propositionId));
+    purge(PROGRAM_VERSIONS, (v) => v.programId !== programId);
     const cbIds = CITIZEN_BUDGETS.filter((b) => b.programId === programId).map((b) => b.id);
     purge(CITIZEN_BUDGETS, (b) => b.programId !== programId);
     purge(CITIZEN_BUDGET_MEMBERS, (m) => !cbIds.includes(m.citizenBudgetId));
@@ -107,7 +118,23 @@ export class MemoryStore implements DataStore {
   }
 
   async getUserByEmail(email: string): Promise<User | null> {
-    return USERS.find((u) => u.email === email) ?? null;
+    const norm = email.trim().toLowerCase();
+    return USERS.find((u) => u.email?.toLowerCase() === norm) ?? null;
+  }
+
+  async upsertOAuthUser(input: OAuthUserInput): Promise<User> {
+    const norm = input.email.trim().toLowerCase();
+    const existing = USERS.find((u) => u.email?.toLowerCase() === norm);
+    if (existing) return existing;
+    const created: User = {
+      id: `u-${crypto.randomUUID().slice(0, 8)}`,
+      name: input.name || norm.split("@")[0] || "Utilisateur",
+      email: norm,
+      badge: "anonyme",
+      verified: false,
+    };
+    USERS.push(created);
+    return created;
   }
 
   async listUsers(): Promise<User[]> {

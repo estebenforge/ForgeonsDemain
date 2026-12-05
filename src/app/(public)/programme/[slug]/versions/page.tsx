@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { SiteHeader } from "@/components/SiteHeader";
 import { getStore } from "@/lib/db";
+import { requireProgramReadBySlug } from "@/lib/auth/guards";
 import { diffBlocs } from "@/lib/diff";
 import { VersionDiffView } from "@/components/VersionDiffView";
 
@@ -22,8 +22,7 @@ export default async function VersionsPage({
   const { diff: diffParam } = await searchParams;
 
   const store = getStore();
-  const program = await store.getProgramBySlug(slug);
-  if (!program) notFound();
+  const { program } = await requireProgramReadBySlug(slug);
 
   const versions = await store.listVersions(program.id);
 
