@@ -1,0 +1,13 @@
+.git
+.gitignore
+.next
+.data
+.env
+.env.*
+node_modules
+*.pdf
+*.html
+README.md
+CLAUDE.md
+concept-plateforme-programmes.md
+roadmap.md
