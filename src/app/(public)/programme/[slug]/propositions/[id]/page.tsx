@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SiteHeader } from "@/components/SiteHeader";
-import { AttestationPills, StarCount } from "@/components/ui";
+import { AttestationPills } from "@/components/ui";
 import { getStore } from "@/lib/db";
 import { requireProgramReadBySlug } from "@/lib/auth/guards";
+import { evaluateVoteStatus } from "@/lib/votes";
 import type { PropositionState, Role } from "@/types";
 import {
   acceptPropositionAction,
@@ -68,6 +69,7 @@ export default async function PropositionPage({
   ]);
   const ouiCount = votes.filter((v) => v.vote === "oui").length;
   const nonCount = votes.filter((v) => v.vote === "non").length;
+  const voteEval = evaluateVoteStatus(votes, program.governance, prop.voteClosesAt);
   const isMember = !!role;
 
   const isAuthor = uid === prop.authorId;
@@ -106,7 +108,7 @@ export default async function PropositionPage({
 
         {/* Machine à états */}
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          {STATES.slice(0, 3).map((s, i) => {
+          {STATES.slice(0, 3).map((s) => {
             const pos = statePos(s.key);
             const active = s.key === prop.state || (s.key === "proposee" && prop.state === "en-revue");
             const done = !open && pos < currentPos;
@@ -220,8 +222,35 @@ export default async function PropositionPage({
                 )}
                 {prop.state === "en-vote" && (
                   <div className="space-y-3">
-                    <div className="rounded-lg border border-or-border bg-or-bg/30 px-3 py-2 text-xs text-or">
-                      En cours de vote — les membres du programme peuvent exprimer leur avis.
+                    <div
+                      className={`rounded-lg border px-3 py-2 text-xs ${
+                        voteEval.thresholdMet
+                          ? "border-verifie/40 bg-verifie/10 text-verifie"
+                          : "border-or-border bg-or-bg/30 text-or"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between font-medium">
+                        <span>
+                          {voteEval.thresholdMet
+                            ? "✓ Seuil atteint — prête pour décision humaine"
+                            : "Vote en cours"}
+                        </span>
+                        <span>{voteEval.summaryLabel}</span>
+                      </div>
+                      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-creme-200">
+                        <div
+                          className={`h-full transition-all ${
+                            voteEval.thresholdMet ? "bg-verifie" : "bg-or"
+                          }`}
+                          style={{ width: `${voteEval.progressPercent}%` }}
+                        />
+                      </div>
+                      {prop.voteClosesAt && (
+                        <div className="mt-1 text-[11px] opacity-80">
+                          {voteEval.expired ? "Clôturé le " : "Clôture le "}
+                          {new Date(prop.voteClosesAt).toLocaleDateString("fr-FR")}
+                        </div>
+                      )}
                     </div>
                     <VoteBoutons
                       propositionId={prop.id}
@@ -277,6 +306,11 @@ export default async function PropositionPage({
                 {prop.state === "acceptee" && prop.payload && (
                   <p className="mt-2 text-xs text-encre-muted">
                     Le contenu a été appliqué à l&apos;arbre du programme.
+                  </p>
+                )}
+                {prop.refusalReason && (
+                  <p className="mt-2 rounded-lg border border-conteste/30 bg-conteste/5 p-3 text-xs text-conteste">
+                    <b>Motif :</b> {prop.refusalReason}
                   </p>
                 )}
                 {votes.length > 0 && (

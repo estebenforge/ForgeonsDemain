@@ -5,12 +5,14 @@ import { auth } from "./index";
 import {
   assignableRoles,
   canAssignRole,
+  canEditBloc,
+  canModerateThreads,
   canRemoveMember,
 } from "@/lib/permissions";
 
 // Gardes d'autorisation, côté serveur uniquement.
 
-export { assignableRoles, canAssignRole, canRemoveMember };
+export { assignableRoles, canAssignRole, canEditBloc, canModerateThreads, canRemoveMember };
 
 /** Valide un chemin de redirection interne (empêche les open-redirects). */
 export function safeRedirectPath(raw: string | null | undefined, fallback = "/decouvrir"): string {
@@ -35,9 +37,32 @@ export async function roleFor(programId: string): Promise<Role | null> {
   return getStore().getRole(programId, uid);
 }
 
-/** Droit d'écriture directe sur l'arbre : propriétaire ou collaborateur. */
+/** Droit d'écriture globale sur l'arbre : propriétaire ou collaborateur. */
 export function canEdit(role: Role | null): boolean {
   return role === "proprietaire" || role === "collaborateur";
+}
+
+/** Peut ouvrir l'éditeur (propriétaire, collaborateur ou référent de bloc). */
+export function canAccessEditor(role: Role | null): boolean {
+  return role === "proprietaire" || role === "collaborateur" || role === "referent";
+}
+
+/** Vérifie les droits d'édition sur un bloc donné (supporte `referent` scopé). */
+export async function requireBlocEditor(
+  programId: string,
+  blocId: string,
+): Promise<{ userId: string; role: Role }> {
+  const uid = await requireAuth();
+  const store = getStore();
+  const role = await store.getRole(programId, uid);
+  if (canEdit(role)) return { userId: uid, role: role! };
+  if (role === "referent") {
+    const scoped = await store.getUserScopedBlocIds(programId, uid);
+    if (canEditBloc(role, scoped, blocId)) {
+      return { userId: uid, role };
+    }
+  }
+  throw new Error("Accès refusé : vous n'avez pas les droits d'édition sur ce bloc.");
 }
 
 /** Vérifie si l'utilisateur courant a le droit de lire un programme (public OU membre). */

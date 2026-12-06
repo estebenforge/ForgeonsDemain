@@ -26,7 +26,12 @@ export default async function ProposerPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ kind?: string; measureId?: string; intentionId?: string }>;
+  searchParams: Promise<{
+    kind?: string;
+    measureId?: string;
+    intentionId?: string;
+    fromThreadId?: string;
+  }>;
 }) {
   const { slug } = await params;
   const sp = await searchParams;
@@ -81,7 +86,12 @@ export default async function ProposerPage({
             measures={measures}
             intentions={intentions}
             chapters={chapters}
-            initial={{ kind, measureId: sp.measureId, intentionId: sp.intentionId }}
+            initial={{
+              kind,
+              measureId: sp.measureId,
+              intentionId: sp.intentionId,
+              fromThreadId: sp.fromThreadId,
+            }}
           />
         </div>
       </main>

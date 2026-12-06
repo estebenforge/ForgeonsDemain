@@ -2,6 +2,8 @@ import Link from "next/link";
 
 // Liens vers les 4 pages dédiées d'un programme (wireframe 02, bloc « Pages »).
 const PAGES = [
+  { seg: "debats", label: "Débats" },
+  { seg: "propositions", label: "Propositions" },
   { seg: "budget", label: "Budget" },
   { seg: "empreinte", label: "Empreinte écolo" },
   { seg: "top-mesures", label: "Top mesures" },

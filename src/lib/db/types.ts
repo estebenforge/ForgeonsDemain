@@ -7,16 +7,28 @@ import type {
   Costing,
   Evaluation,
   Intention,
+  InvitationLink,
   MacroBudget,
   Measure,
   Membership,
+  NotificationItem,
+  NotificationType,
+  Organization,
+  OrganizationMember,
+  OrganizationRole,
   Program,
+  ProgramGovernance,
   ProgramVersion,
   Proposition,
   PropositionState,
   PropositionVote,
   Role,
   Simulation,
+  Thread,
+  ThreadComment,
+  ThreadScope,
+  ThreadStatus,
+  ThreadTargetType,
   User,
   Visibility,
   VoteValue,
@@ -54,10 +66,21 @@ export interface DataStore {
   /** Crée un programme et rattache `ownerId` comme propriétaire (membership). */
   createProgram(program: Program, ownerId: string): Promise<void>;
 
-  /** Met à jour les métadonnées d'un programme (titre, résumé, visibilité). */
+  /** Met à jour les métadonnées d'un programme (titre, résumé, visibilité, organisation). */
   updateProgram(
     programId: string,
-    patch: { title?: string; resume?: string; visibility?: Visibility },
+    patch: {
+      title?: string;
+      resume?: string;
+      visibility?: Visibility;
+      organizationId?: string | null;
+    },
+  ): Promise<void>;
+
+  /** Met à jour les règles d'adoption / vote d'un programme. */
+  updateProgramGovernance(
+    programId: string,
+    governance: ProgramGovernance,
   ): Promise<void>;
 
   /**
@@ -99,7 +122,11 @@ export interface DataStore {
   createProposition(
     proposition: Omit<Proposition, "number">,
   ): Promise<Proposition>;
-  updatePropositionState(id: string, state: PropositionState): Promise<void>;
+  updatePropositionState(
+    id: string,
+    state: PropositionState,
+    meta?: { decidedById?: string; refusalReason?: string; voteClosesAt?: string | null },
+  ): Promise<void>;
 
   /** Enregistre ou remplace le vote d'un utilisateur sur une proposition. */
   castVote(propositionId: string, userId: string, vote: VoteValue): Promise<void>;
@@ -213,4 +240,93 @@ export interface DataStore {
     role: CitizenBudgetRole,
   ): Promise<void>;
   removeCitizenBudgetMember(budgetId: string, userId: string): Promise<void>;
+
+  // ── Organisations / Partis (Sprint 2) ─────────────────────────────────────
+  createOrganization(input: {
+    name: string;
+    slug: string;
+    description?: string;
+    websiteUrl?: string;
+    adminUserId: string;
+  }): Promise<Organization>;
+  getOrganizationBySlug(slug: string): Promise<Organization | null>;
+  getOrganizationById(id: string): Promise<Organization | null>;
+  listUserOrganizations(userId: string): Promise<(Organization & { myRole: OrganizationRole })[]>;
+  listOrganizationMembers(organizationId: string): Promise<OrganizationMember[]>;
+  listOrganizationPrograms(organizationId: string, includePrivate: boolean): Promise<Program[]>;
+  getOrganizationRole(organizationId: string, userId: string): Promise<OrganizationRole | null>;
+
+  // ── Référents par Bloc (Commissions) ──────────────────────────────────────
+  listBlocReferents(programId: string): Promise<Record<string, string[]>>;
+  setBlocReferents(blocId: string, userIds: string[]): Promise<void>;
+  getUserScopedBlocIds(programId: string, userId: string): Promise<string[]>;
+
+  // ── Liens d'invitation (/rejoindre/[code]) ────────────────────────────────
+  createInvitationLink(input: {
+    programId: string;
+    role: Role;
+    scopedBlocIds: string[];
+    createdById: string;
+    expiresAt: Date;
+    maxUses?: number | null;
+  }): Promise<InvitationLink>;
+  getInvitationLinkByCode(code: string): Promise<InvitationLink | null>;
+  listProgramInvitationLinks(programId: string): Promise<InvitationLink[]>;
+  revokeInvitationLink(id: string, programId: string): Promise<void>;
+  redeemInvitationLink(
+    code: string,
+    userId: string,
+  ): Promise<{ ok: true; programId: string; programSlug: string } | { ok: false; error: string }>;
+
+  // ── Forum & Débats contextuels (2 niveaux) ────────────────────────────────
+  listThreads(
+    programId: string,
+    opts: { includeInternal: boolean; targetType?: ThreadTargetType; targetId?: string },
+  ): Promise<Thread[]>;
+  countThreadsByTarget(
+    programId: string,
+    includeInternal: boolean,
+  ): Promise<Record<string, number>>;
+  getThread(id: string): Promise<Thread | null>;
+  createThread(input: {
+    programId: string;
+    authorId: string;
+    title: string;
+    body: string;
+    scope: ThreadScope;
+    targetType?: ThreadTargetType | null;
+    targetId?: string | null;
+  }): Promise<Thread>;
+  updateThread(
+    id: string,
+    patch: {
+      status?: ThreadStatus;
+      pinned?: boolean;
+      resolvedById?: string | null;
+      convertedPropositionId?: string | null;
+    },
+  ): Promise<void>;
+  listComments(threadId: string): Promise<ThreadComment[]>;
+  createComment(input: {
+    threadId: string;
+    authorId: string;
+    parentId?: string | null;
+    body: string;
+  }): Promise<ThreadComment>;
+  moderateComment(commentId: string, isModerated: boolean): Promise<void>;
+
+  // ── Notifications in-app ──────────────────────────────────────────────────
+  createNotification(input: {
+    userId: string;
+    actorId?: string | null;
+    programId?: string | null;
+    type: NotificationType;
+    title: string;
+    body?: string | null;
+    linkUrl?: string | null;
+  }): Promise<void>;
+  listNotifications(userId: string, limit?: number): Promise<NotificationItem[]>;
+  countUnreadNotifications(userId: string): Promise<number>;
+  markNotificationRead(notificationId: string, userId: string): Promise<void>;
+  markAllNotificationsRead(userId: string): Promise<void>;
 }

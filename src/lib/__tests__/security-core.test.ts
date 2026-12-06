@@ -1,7 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { assignableRoles, canAssignRole, canRemoveMember } from "@/lib/permissions";
+import {
+  assignableRoles,
+  canAssignRole,
+  canEditBloc,
+  canModerateThreads,
+  canRemoveMember,
+} from "@/lib/permissions";
 import { nextVersion, normalizeVersion } from "@/lib/diff";
-import { safeHttpUrl, programPatchSchema, versionCommitSchema } from "@/lib/validation";
+import {
+  governanceSchema,
+  programPatchSchema,
+  safeHttpUrl,
+  threadCreateSchema,
+  versionCommitSchema,
+} from "@/lib/validation";
 
 describe("RBAC permissions (anti-escalade / anti-sabotage)", () => {
   it("empêche un modérateur de rétrograder un collaborateur ou un autre modérateur", () => {
@@ -25,6 +37,16 @@ describe("RBAC permissions (anti-escalade / anti-sabotage)", () => {
     expect(canRemoveMember("collaborateur", "collaborateur")).toBe(false);
     expect(canRemoveMember("moderateur", "collaborateur")).toBe(false);
     expect(canRemoveMember("moderateur", "contributeur")).toBe(true);
+  });
+
+  it("limite strictement un référent aux blocs qui lui sont assignés", () => {
+    expect(canEditBloc("referent", ["b-1"], "b-1")).toBe(true);
+    expect(canEditBloc("referent", ["b-1"], "b-2")).toBe(false);
+    expect(canEditBloc("collaborateur", [], "b-2")).toBe(true);
+    expect(canEditBloc("moderateur", ["b-1"], "b-1")).toBe(false);
+    expect(canAssignRole("moderateur", "referent", "contributeur")).toBe(false);
+    expect(canModerateThreads("referent")).toBe(true);
+    expect(canModerateThreads("contributeur")).toBe(false);
   });
 });
 
@@ -70,6 +92,24 @@ describe("Validation URL et schémas Zod", () => {
         programId: "p-1",
         slug: "test",
         increment: 0.1,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      governanceSchema.safeParse({
+        voteMode: "PERCENT",
+        voteThresholdCount: 10,
+        voteThresholdPercent: 120,
+        propositionsPolicy: "membres_uniquement",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      threadCreateSchema.safeParse({
+        programId: "p-1",
+        title: "Débat énergie",
+        body: "Quelle trajectoire 2030 ?",
+        scope: "interne",
       }).success,
     ).toBe(true);
   });

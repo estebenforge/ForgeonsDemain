@@ -7,7 +7,9 @@ import { getStore } from "@/lib/db";
 import { canReadProgram, currentUserId, requireAuth, roleFor } from "@/lib/auth/guards";
 import { applyPropositionPayload } from "@/lib/db/tree-ops";
 import { nextVersion } from "@/lib/diff";
+import { computePropositionDiff } from "@/lib/proposition-diff";
 import { voteValueSchema } from "@/lib/validation";
+import { evaluateVoteStatus } from "@/lib/votes";
 import type { PropositionKind, PropositionPayload, PropositionState, Role, VoteValue } from "@/types";
 
 const ACTIVE_STATES: PropositionState[] = ["proposee", "en-revue", "en-vote"];
@@ -15,12 +17,18 @@ function canDecide(role: Role | null): boolean {
   return role === "proprietaire" || role === "collaborateur";
 }
 function canManage(role: Role | null): boolean {
-  return role === "proprietaire" || role === "collaborateur" || role === "moderateur";
+  return (
+    role === "proprietaire" ||
+    role === "collaborateur" ||
+    role === "referent" ||
+    role === "moderateur"
+  );
 }
 
 function revalidateAll(slug: string, id?: string) {
   revalidatePath(`/programme/${slug}`);
   revalidatePath(`/programme/${slug}/propositions`);
+  revalidatePath(`/programme/${slug}/debats`);
   if (id) revalidatePath(`/programme/${slug}/propositions/${id}`);
   revalidatePath(`/programme/${slug}/top-mesures`);
   revalidatePath(`/programme/${slug}/versions`);
@@ -30,10 +38,11 @@ export async function createPropositionAction(input: {
   programId: string;
   slug: string;
   kind: PropositionKind;
-  targetLabel: string;
+  targetLabel?: string;
   avant?: string;
   apres?: string;
   impact?: string;
+  sourceThreadId?: string;
   payload: PropositionPayload;
 }) {
   const uid = await requireAuth();
@@ -44,26 +53,59 @@ export async function createPropositionAction(input: {
   const access = await canReadProgram(program);
   if (!access.allowed) throw new Error("Accès refusé sur ce programme.");
 
+  // Respect de la politique d'ouverture des propositions (membres uniquement vs ouvert à tous)
+  if (
+    program.governance?.propositionsPolicy === "membres_uniquement" &&
+    !access.role
+  ) {
+    throw new Error("Les propositions sur ce programme sont réservées aux membres.");
+  }
+
+  // Diff et libellé calculés STRICTEMENT côté serveur (empêche tout spoofing client)
+  const serverDiff = computePropositionDiff(program, input.payload);
+
   const created = await store.createProposition({
     id: `prop-${randomUUID().slice(0, 12)}`,
     programId: program.id,
     kind: input.kind,
-    targetLabel: input.targetLabel.trim().slice(0, 300),
+    targetLabel: serverDiff.targetLabel.slice(0, 300),
     authorId: uid,
     state: "proposee",
     createdLabel: "à l'instant",
-    avant: input.avant?.slice(0, 5000),
-    apres: input.apres?.slice(0, 5000),
+    avant: serverDiff.avant?.slice(0, 5000),
+    apres: serverDiff.apres?.slice(0, 5000),
     impact: input.impact?.slice(0, 500),
     attestations: { atteste: 0, conteste: 0 },
     stars: 0,
     payload: input.payload,
   });
+
+  // Lien bidirectionnel si convertie depuis un fil de débat
+  if (input.sourceThreadId) {
+    const thread = await store.getThread(input.sourceThreadId);
+    if (thread && thread.programId === program.id && !thread.convertedPropositionId) {
+      await store.updateThread(thread.id, { convertedPropositionId: created.id });
+    }
+  }
+
+  // Notifier le propriétaire (si différent de l'auteur)
+  if (program.ownerId !== uid) {
+    await store.createNotification({
+      userId: program.ownerId,
+      actorId: uid,
+      programId: program.id,
+      type: "proposition_creee",
+      title: `Nouvelle proposition #${created.number} sur « ${program.title} »`,
+      body: serverDiff.targetLabel,
+      linkUrl: `/programme/${program.slug}/propositions/${created.id}`,
+    });
+  }
+
   revalidateAll(program.slug);
   redirect(`/programme/${program.slug}/propositions/${created.id}`);
 }
 
-/** Met une proposition au vote — modérateur, collaborateur, propriétaire. */
+/** Met une proposition au vote — modérateur, référent, collaborateur, propriétaire. */
 export async function putToVoteAction(input: { id: string; slug: string }) {
   const uid = await currentUserId();
   if (!uid) throw new Error("Connexion requise.");
@@ -75,7 +117,13 @@ export async function putToVoteAction(input: { id: string; slug: string }) {
   if (!canManage(role)) throw new Error("Droits insuffisants.");
 
   const program = await store.getProgramById(prop.programId);
-  await store.updatePropositionState(input.id, "en-vote");
+  const durationDays = program?.governance?.voteDurationDays;
+  const voteClosesAt =
+    durationDays && durationDays > 0
+      ? new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000).toISOString()
+      : null;
+
+  await store.updatePropositionState(input.id, "en-vote", { voteClosesAt });
   revalidateAll(program?.slug ?? input.slug, input.id);
 }
 
@@ -109,13 +157,30 @@ export async function acceptPropositionAction(input: { id: string; slug: string 
       createdAt: new Date().toISOString(),
     });
   }
-  await store.updatePropositionState(input.id, "acceptee");
+  await store.updatePropositionState(input.id, "acceptee", { decidedById: uid });
   await store.ensureMembership(prop.programId, prop.authorId, "contributeur");
+
+  if (prop.authorId !== uid && program) {
+    await store.createNotification({
+      userId: prop.authorId,
+      actorId: uid,
+      programId: program.id,
+      type: "proposition_adoptee",
+      title: `Votre proposition #${prop.number} a été adoptée !`,
+      body: prop.targetLabel,
+      linkUrl: `/programme/${program.slug}/propositions/${prop.id}`,
+    });
+  }
+
   revalidateAll(program?.slug ?? input.slug, input.id);
 }
 
-/** Refuse une proposition — collaborateur ou propriétaire. */
-export async function refusePropositionAction(input: { id: string; slug: string }) {
+/** Refuse une proposition — collaborateur ou propriétaire (motif optionnel). */
+export async function refusePropositionAction(input: {
+  id: string;
+  slug: string;
+  refusalReason?: string;
+}) {
   const uid = await currentUserId();
   if (!uid) throw new Error("Connexion requise.");
   const store = getStore();
@@ -127,11 +192,27 @@ export async function refusePropositionAction(input: { id: string; slug: string 
     throw new Error("Droits insuffisants : collaborateur ou propriétaire requis.");
   }
   const program = await store.getProgramById(prop.programId);
-  await store.updatePropositionState(input.id, "refusee");
+  const reason = input.refusalReason?.trim().slice(0, 1000) || undefined;
+  await store.updatePropositionState(input.id, "refusee", {
+    decidedById: uid,
+    refusalReason: reason,
+  });
+
+  if (prop.authorId !== uid && program) {
+    await store.createNotification({
+      userId: prop.authorId,
+      actorId: uid,
+      programId: program.id,
+      type: "proposition_refusee",
+      title: `Proposition #${prop.number} non retenue sur « ${program.title} »`,
+      body: reason ?? prop.targetLabel,
+      linkUrl: `/programme/${program.slug}/propositions/${prop.id}`,
+    });
+  }
+
   revalidateAll(program?.slug ?? input.slug, input.id);
 }
 
-/** Retire une proposition active — réservé à l'auteur (interdit sur acceptée/refusée). */
 export async function retirePropositionAction(input: { id: string; slug: string }) {
   const store = getStore();
   const prop = await store.getProposition(input.id);
@@ -148,11 +229,6 @@ export async function retirePropositionAction(input: { id: string; slug: string 
   revalidateAll(program?.slug ?? input.slug, input.id);
 }
 
-/**
- * Vote d'un membre sur une proposition « en vote ».
- * Charge d'abord la proposition puis vérifie l'appartenance sur `prop.programId`
- * (ne fait jamais confiance à `input.programId` fourni par le client).
- */
 export async function castVoteAction(input: {
   propositionId: string;
   programId: string;
@@ -176,13 +252,35 @@ export async function castVoteAction(input: {
   const role = await roleFor(prop.programId);
   if (!role) return { error: "Vous devez être membre du programme pour voter." };
 
+  const program = await store.getProgramById(prop.programId);
+  const beforeVotes = await store.listVotes(prop.id);
+  const beforeEval = evaluateVoteStatus(
+    beforeVotes,
+    program?.governance,
+    prop.voteClosesAt,
+  );
+  if (beforeEval.expired) {
+    return { error: "La période de vote de cette proposition est terminée." };
+  }
+
   await store.castVote(prop.id, uid, parsedVote.data);
 
   const votes = await store.listVotes(prop.id);
-  const oui = votes.filter((v) => v.vote === "oui").length;
-  const non = votes.filter((v) => v.vote === "non").length;
+  const afterEval = evaluateVoteStatus(votes, program?.governance, prop.voteClosesAt);
 
-  const program = await store.getProgramById(prop.programId);
+  // Notifier le propriétaire si le seuil vient tout juste d'être franchi (pas de fusion auto !)
+  if (!beforeEval.thresholdMet && afterEval.thresholdMet && program && program.ownerId !== uid) {
+    await store.createNotification({
+      userId: program.ownerId,
+      actorId: uid,
+      programId: program.id,
+      type: "proposition_seuil_atteint",
+      title: `Seuil de vote atteint pour la proposition #${prop.number}`,
+      body: `${afterEval.summaryLabel} — prête pour décision humaine.`,
+      linkUrl: `/programme/${program.slug}/propositions/${prop.id}`,
+    });
+  }
+
   revalidateAll(program?.slug ?? input.slug, prop.id);
-  return { ok: true, oui, non, myVote: parsedVote.data };
+  return { ok: true, oui: afterEval.oui, non: afterEval.non, myVote: parsedVote.data };
 }

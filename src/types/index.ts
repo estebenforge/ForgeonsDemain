@@ -17,7 +17,52 @@ export interface User {
 }
 
 /** Un rôle par utilisateur et par programme. */
-export type Role = "proprietaire" | "collaborateur" | "moderateur" | "contributeur" | "auditeur";
+export type Role =
+  | "proprietaire"
+  | "collaborateur"
+  | "referent"
+  | "moderateur"
+  | "contributeur"
+  | "auditeur";
+
+export type OrganizationRole = "admin" | "membre";
+
+export interface Organization {
+  id: string;
+  slug: string;
+  name: string;
+  description?: string;
+  logoUrl?: string;
+  websiteUrl?: string;
+  verified: boolean;
+  createdAt: string;
+}
+
+export interface OrganizationMember {
+  organizationId: string;
+  userId: string;
+  role: OrganizationRole;
+  joinedAt: string;
+}
+
+export type MeasureStatus =
+  | "idee"
+  | "redaction"
+  | "a_chiffrer"
+  | "relecture"
+  | "validee";
+
+export type VoteMode = "COUNT" | "PERCENT";
+export type PropositionsPolicy = "membres_uniquement" | "ouvert_a_tous";
+
+export interface ProgramGovernance {
+  voteMode: VoteMode;
+  voteThresholdCount: number;
+  voteThresholdPercent: number;
+  voteMinVoters?: number | null;
+  voteDurationDays?: number | null;
+  propositionsPolicy: PropositionsPolicy;
+}
 
 export interface Membership {
   programId: string;
@@ -77,6 +122,8 @@ export interface Measure {
   id: string;
   title: string;
   body: string;
+  /** Statut éditorial interne (atelier de parti). */
+  status?: MeasureStatus;
   /** Étoiles = popularité (jamais validation des chiffres). */
   stars: number;
   costing: IndicativeCosting;
@@ -165,8 +212,10 @@ export interface Program {
   slug: string;
   title: string;
   ownerId: string;
+  organizationId?: string;
   visibility: Visibility;
   version: string;
+  governance?: ProgramGovernance;
   avantPropos: string;
   /** Résumé court pour la découverte. */
   resume: string;
@@ -317,6 +366,9 @@ export interface Proposition {
   avant?: string;
   apres?: string;
   impact?: string;
+  refusalReason?: string;
+  voteClosesAt?: string;
+  sourceThreadId?: string;
   attestations?: Attestations;
   stars?: number;
   /** Contenu proposé (appliqué à l'acceptation). Optionnel pour compat héritée. */
@@ -385,4 +437,84 @@ export interface PremiersJoursItem {
 
 export interface PremiersJours {
   phases: Record<PremiersJoursPhase, PremiersJoursItem[]>;
+}
+
+// ── Invitations, Débats / Forum & Notifications (Sprint 2) ──────────────────
+
+export type InvitationScope = "organization" | "program";
+
+export interface InvitationLink {
+  id: string;
+  code: string;
+  scope: InvitationScope;
+  organizationId?: string;
+  programId?: string;
+  organizationRole?: OrganizationRole;
+  programRole?: Role;
+  scopedBlocIds: string[];
+  createdById: string;
+  expiresAt: string;
+  maxUses?: number | null;
+  useCount: number;
+  revokedAt?: string | null;
+  createdAt: string;
+}
+
+export type ThreadTargetType = "bloc" | "chapter" | "intention" | "measure" | "proposition";
+export type ThreadScope = "interne" | "public";
+export type ThreadStatus = "ouvert" | "resolu" | "verrouille";
+
+export interface Thread {
+  id: string;
+  programId: string;
+  authorId: string;
+  title: string;
+  body: string;
+  targetType?: ThreadTargetType | null;
+  targetId?: string | null;
+  scope: ThreadScope;
+  status: ThreadStatus;
+  pinned: boolean;
+  resolvedById?: string | null;
+  resolvedAt?: string | null;
+  convertedPropositionId?: string | null;
+  commentCount?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ThreadComment {
+  id: string;
+  threadId: string;
+  authorId: string;
+  parentId?: string | null;
+  body: string;
+  isModerated: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type NotificationType =
+  | "proposition_creee"
+  | "proposition_vote"
+  | "proposition_seuil_atteint"
+  | "proposition_adoptee"
+  | "proposition_refusee"
+  | "thread_reponse"
+  | "mention"
+  | "attestation_ajoutee"
+  | "invitation_acceptee"
+  | "role_modifie";
+
+export interface NotificationItem {
+  id: string;
+  userId: string;
+  actorId?: string | null;
+  programId?: string | null;
+  type: NotificationType;
+  title: string;
+  body?: string | null;
+  linkUrl?: string | null;
+  readAt?: string | null;
+  createdAt: string;
 }

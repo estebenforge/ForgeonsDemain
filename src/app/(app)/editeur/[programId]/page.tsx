@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Editor } from "@/components/editor/Editor";
 import { SiteHeader } from "@/components/SiteHeader";
 import { getStore } from "@/lib/db";
-import { canEdit, roleFor } from "@/lib/auth/guards";
+import { canAccessEditor, currentUserId, roleFor } from "@/lib/auth/guards";
 import { computeBudget, computeEcologie } from "@/lib/chiffrage";
 import { formatMd } from "@/lib/format";
 
@@ -22,12 +22,17 @@ export default async function EditeurPage({
   const program = await store.getProgramById(programId);
   if (!program) notFound();
 
-  // Contrôle d'accès : seuls propriétaire/collaborateur éditent.
+  // Contrôle d'accès : propriétaire, collaborateur ou référent de bloc.
   const role = await roleFor(program.id);
-  if (!canEdit(role)) {
+  if (!canAccessEditor(role)) {
     if (program.visibility === "prive" && !role) notFound();
     return <AccesRefuse slug={program.slug} programId={program.id} title={program.title} />;
   }
+  const uid = await currentUserId();
+  const scopedBlocIds =
+    role === "referent" && uid
+      ? await store.getUserScopedBlocIds(program.id, uid)
+      : [];
 
   // Indicateurs globaux de la barre du haut : issus du chiffrage d'ensemble
   // OFFICIEL (jamais l'addition des mesures indicatives).
@@ -47,6 +52,7 @@ export default async function EditeurPage({
       soldeLabel={soldeLabel}
       nbCapitaux={nbCapitaux}
       role={role ?? "contributeur"}
+      scopedBlocIds={scopedBlocIds}
     />
   );
 }

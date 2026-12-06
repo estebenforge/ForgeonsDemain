@@ -2,9 +2,22 @@
 
 import { revalidatePath } from "next/cache";
 import { getStore } from "@/lib/db";
-import { currentUserId, requireEditor, requireOwner } from "@/lib/auth/guards";
-import { programPatchSchema, versionCommitSchema } from "@/lib/validation";
-import { applyMeasurePatch, detachAncestors } from "@/lib/db/tree-ops";
+import {
+  currentUserId,
+  requireBlocEditor,
+  requireEditor,
+  requireOwner,
+} from "@/lib/auth/guards";
+import {
+  measureStatusSchema,
+  programPatchSchema,
+  versionCommitSchema,
+} from "@/lib/validation";
+import {
+  applyMeasurePatch,
+  detachAncestors,
+  findBlocIdForNode,
+} from "@/lib/db/tree-ops";
 import type {
   BlocPatch,
   ChapterPatch,
@@ -18,6 +31,7 @@ import type {
   Intention,
   MacroBudget,
   Measure,
+  MeasureStatus,
   ProgramVersion,
   SmartObjective,
   Source,
@@ -43,16 +57,19 @@ export async function saveMeasureAction(input: {
   measureId: string;
   title: string;
   body: string;
+  status?: MeasureStatus;
   costing: IndicativeCosting;
   smart: SmartObjective | null;
   detach: boolean;
   sources: Source[];
 }): Promise<{ ok: true }> {
-  await requireEditor(input.programId);
   const store = getStore();
+  const prog = await store.getProgramById(input.programId);
+  if (!prog) throw new Error("Programme introuvable.");
+  const blocId = findBlocIdForNode(prog.blocs, input.measureId);
+  if (!blocId) throw new Error("Mesure introuvable.");
+  await requireBlocEditor(input.programId, blocId);
 
-  // Garde-fou : ne JAMAIS écraser une mesure avec un payload incomplet (ex. décalage
-  // de version client/serveur au hot-reload). Les champs requis doivent être présents.
   if (
     typeof input.title !== "string" ||
     typeof input.body !== "string" ||
@@ -61,10 +78,14 @@ export async function saveMeasureAction(input: {
     return { ok: true };
   }
 
-  // Côté serveur, `undefined` fonctionne (pas de sérialisation en aval).
+  const parsedStatus = input.status
+    ? measureStatusSchema.safeParse(input.status)
+    : null;
+
   const patch: MeasurePatch = {
     title: input.title,
     body: input.body,
+    ...(parsedStatus?.success ? { status: parsedStatus.data } : {}),
     costing: input.costing,
     smart: input.smart ?? undefined,
     sources: input.sources,
@@ -72,17 +93,14 @@ export async function saveMeasureAction(input: {
   };
 
   if (input.detach) {
-    const prog = await store.getProgramById(input.programId);
-    if (prog) {
-      let blocs = applyMeasurePatch(prog.blocs, input.measureId, patch);
-      blocs = detachAncestors(blocs, input.measureId);
-      await store.replaceBlocs(input.programId, blocs);
-    }
+    let blocs = applyMeasurePatch(prog.blocs, input.measureId, patch);
+    blocs = detachAncestors(blocs, input.measureId);
+    await store.replaceBlocs(input.programId, blocs);
   } else {
     await store.updateMeasure(input.programId, input.measureId, patch);
   }
 
-  revalidateProgram(input.slug);
+  revalidateProgram(prog.slug);
   return { ok: true };
 }
 
@@ -92,9 +110,14 @@ export async function saveIntentionAction(input: {
   intentionId: string;
   patch: IntentionPatch;
 }): Promise<{ ok: true }> {
-  await requireEditor(input.programId);
-  await getStore().updateIntention(input.programId, input.intentionId, input.patch);
-  revalidateProgram(input.slug);
+  const store = getStore();
+  const prog = await store.getProgramById(input.programId);
+  if (!prog) throw new Error("Programme introuvable.");
+  const blocId = findBlocIdForNode(prog.blocs, input.intentionId);
+  if (!blocId) throw new Error("Intention introuvable.");
+  await requireBlocEditor(input.programId, blocId);
+  await store.updateIntention(input.programId, input.intentionId, input.patch);
+  revalidateProgram(prog.slug);
   return { ok: true };
 }
 
@@ -104,9 +127,11 @@ export async function saveBlocAction(input: {
   blocId: string;
   patch: BlocPatch;
 }): Promise<{ ok: true }> {
-  await requireEditor(input.programId);
-  await getStore().updateBloc(input.programId, input.blocId, input.patch);
-  revalidateProgram(input.slug);
+  await requireBlocEditor(input.programId, input.blocId);
+  const store = getStore();
+  const prog = await store.getProgramById(input.programId);
+  await store.updateBloc(input.programId, input.blocId, input.patch);
+  revalidateProgram(prog?.slug ?? input.slug);
   return { ok: true };
 }
 
@@ -116,9 +141,14 @@ export async function saveChapterAction(input: {
   chapterId: string;
   patch: ChapterPatch;
 }): Promise<{ ok: true }> {
-  await requireEditor(input.programId);
-  await getStore().updateChapter(input.programId, input.chapterId, input.patch);
-  revalidateProgram(input.slug);
+  const store = getStore();
+  const prog = await store.getProgramById(input.programId);
+  if (!prog) throw new Error("Programme introuvable.");
+  const blocId = findBlocIdForNode(prog.blocs, input.chapterId);
+  if (!blocId) throw new Error("Chapitre introuvable.");
+  await requireBlocEditor(input.programId, blocId);
+  await store.updateChapter(input.programId, input.chapterId, input.patch);
+  revalidateProgram(prog.slug);
   return { ok: true };
 }
 
@@ -139,7 +169,7 @@ export async function addChapterAction(input: {
   blocId: string;
   chapter: Chapter;
 }): Promise<{ ok: true }> {
-  await requireEditor(input.programId);
+  await requireBlocEditor(input.programId, input.blocId);
   await getStore().addChapter(input.programId, input.blocId, input.chapter);
   revalidateProgram(input.slug);
   return { ok: true };
@@ -151,9 +181,14 @@ export async function addIntentionAction(input: {
   chapterId: string;
   intention: Intention;
 }): Promise<{ ok: true }> {
-  await requireEditor(input.programId);
-  await getStore().addIntention(input.programId, input.chapterId, input.intention);
-  revalidateProgram(input.slug);
+  const store = getStore();
+  const prog = await store.getProgramById(input.programId);
+  if (!prog) throw new Error("Programme introuvable.");
+  const blocId = findBlocIdForNode(prog.blocs, input.chapterId);
+  if (!blocId) throw new Error("Chapitre introuvable.");
+  await requireBlocEditor(input.programId, blocId);
+  await store.addIntention(input.programId, input.chapterId, input.intention);
+  revalidateProgram(prog.slug);
   return { ok: true };
 }
 
@@ -163,9 +198,14 @@ export async function addMeasureAction(input: {
   intentionId: string;
   measure: Measure;
 }): Promise<{ ok: true }> {
-  await requireEditor(input.programId);
-  await getStore().addMeasure(input.programId, input.intentionId, input.measure);
-  revalidateProgram(input.slug);
+  const store = getStore();
+  const prog = await store.getProgramById(input.programId);
+  if (!prog) throw new Error("Programme introuvable.");
+  const blocId = findBlocIdForNode(prog.blocs, input.intentionId);
+  if (!blocId) throw new Error("Intention introuvable.");
+  await requireBlocEditor(input.programId, blocId);
+  await store.addMeasure(input.programId, input.intentionId, input.measure);
+  revalidateProgram(prog.slug);
   return { ok: true };
 }
 

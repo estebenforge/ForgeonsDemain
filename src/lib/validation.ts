@@ -39,15 +39,65 @@ export const voteValueSchema = z.enum(["oui", "non"]);
 export const roleSchema = z.enum([
   "proprietaire",
   "collaborateur",
+  "referent",
   "moderateur",
   "contributeur",
   "auditeur",
+]);
+
+export const measureStatusSchema = z.enum([
+  "idee",
+  "redaction",
+  "a_chiffrer",
+  "relecture",
+  "validee",
 ]);
 
 export const programPatchSchema = z.object({
   title: z.string().trim().min(1).max(200).optional(),
   resume: z.string().trim().max(4000).optional(),
   visibility: visibilitySchema.optional(),
+});
+
+export const governanceSchema = z.object({
+  voteMode: z.enum(["COUNT", "PERCENT"]),
+  voteThresholdCount: z.number().int().min(1).max(10000),
+  voteThresholdPercent: z.number().int().min(1).max(100),
+  voteMinVoters: z.number().int().min(1).max(10000).nullable().optional(),
+  voteDurationDays: z.number().int().min(1).max(365).nullable().optional(),
+  propositionsPolicy: z.enum(["membres_uniquement", "ouvert_a_tous"]),
+});
+
+export const organizationCreateSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  description: z.string().trim().max(2000).optional(),
+  websiteUrl: httpUrlSchema.optional(),
+});
+
+export const invitationCreateSchema = z.object({
+  programId: z.string().min(1).max(128),
+  role: z.enum(["collaborateur", "referent", "moderateur", "contributeur"]),
+  scopedBlocIds: z.array(z.string().min(1).max(128)).max(50).default([]),
+  expiresInDays: z.number().int().min(1).max(90).default(7),
+  maxUses: z.number().int().min(1).max(500).nullable().optional(),
+});
+
+export const threadCreateSchema = z.object({
+  programId: z.string().min(1).max(128),
+  title: z.string().trim().min(3).max(200),
+  body: z.string().trim().min(3).max(10000),
+  scope: z.enum(["interne", "public"]).default("interne"),
+  targetType: z
+    .enum(["bloc", "chapter", "intention", "measure", "proposition"])
+    .nullable()
+    .optional(),
+  targetId: z.string().min(1).max(128).nullable().optional(),
+});
+
+export const commentCreateSchema = z.object({
+  threadId: z.string().min(1).max(128),
+  parentId: z.string().min(1).max(128).nullable().optional(),
+  body: z.string().trim().min(1).max(6000),
 });
 
 export const versionCommitSchema = z.object({

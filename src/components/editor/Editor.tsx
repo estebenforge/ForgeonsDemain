@@ -7,6 +7,7 @@ import type {
   IndicativeCosting,
   Intention,
   Measure,
+  MeasureStatus,
   Program,
   Provenance,
   Role,
@@ -74,11 +75,13 @@ export function Editor({
   soldeLabel,
   nbCapitaux,
   role,
+  scopedBlocIds = [],
 }: {
   program: Program;
   soldeLabel: string;
   nbCapitaux: number;
   role: Role;
+  scopedBlocIds?: string[];
 }) {
   const [prog, setProg] = useState<Program>(program);
   const [visibility, setVisibility] = useState(program.visibility);
@@ -88,6 +91,28 @@ export function Editor({
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [showCommit, setShowCommit] = useState(false);
   const [, startTransition] = useTransition();
+
+  const progressStats = useMemo(() => {
+    const counts: Record<MeasureStatus, number> = {
+      idee: 0,
+      redaction: 0,
+      a_chiffrer: 0,
+      relecture: 0,
+      validee: 0,
+    };
+    let total = 0;
+    for (const b of prog.blocs) {
+      for (const c of b.chapters) {
+        for (const it of c.intentions) {
+          for (const m of it.measures) {
+            total++;
+            counts[m.status ?? "idee"]++;
+          }
+        }
+      }
+    }
+    return { total, counts };
+  }, [prog.blocs]);
 
   const found = useMemo(() => findNode(prog, selection), [prog, selection]);
   const ctx = useMemo(() => contextIds(prog, selection), [prog, selection]);
@@ -118,24 +143,23 @@ export function Editor({
     input: {
       title: string;
       body: string;
+      status: MeasureStatus;
       costing: IndicativeCosting;
       smart: SmartObjective | null;
       detach: boolean;
       sources: Source[];
     },
   ) {
-    // État local (optimiste) : ici `undefined` fonctionne (pas de sérialisation).
     const localPatch: MeasurePatch = {
       title: input.title,
       body: input.body,
+      status: input.status,
       costing: input.costing,
       smart: input.smart ?? undefined,
       sources: input.sources,
       ...(input.detach ? { copiedFrom: undefined } : {}),
     };
     updateMeasureLocal(id, localPatch);
-    // Modifier le contenu d'une mesure piochée détache aussi ses ancêtres
-    // (intention/chapitre/bloc) ; un simple ajustement du chiffrage ne détache rien.
     if (input.detach) setProg((p) => ({ ...p, blocs: detachAncestors(p.blocs, id) }));
     persist(() =>
       saveMeasureAction({
@@ -143,8 +167,9 @@ export function Editor({
         measureId: id,
         title: input.title,
         body: input.body,
+        status: input.status,
         costing: input.costing,
-        smart: input.smart, // null = retirer (sûr à la sérialisation, ≠ undefined)
+        smart: input.smart,
         detach: input.detach,
         sources: input.sources,
       }),
@@ -305,6 +330,9 @@ export function Editor({
             >
               Empreinte <b>{nbCapitaux} capitaux</b> ›
             </Link>
+            <Link href={`/programme/${prog.slug}/debats`} className="btn px-3 py-1.5 text-sm">
+              Débats
+            </Link>
             {(role === "proprietaire" || role === "collaborateur" || role === "moderateur") && (
               <Link href={`/editeur/${prog.id}/communaute`} className="btn px-3 py-1.5 text-sm">
                 Communauté
@@ -335,6 +363,30 @@ export function Editor({
               onClose={() => setShowCommit(false)}
               onCommit={(v) => setProg((p) => ({ ...p, version: v }))}
             />
+          </div>
+        </div>
+      )}
+
+      {progressStats.total > 0 && (
+        <div className="border-b border-trait bg-creme-100/70 px-5 py-2 text-xs text-encre-soft">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="font-medium text-encre">
+                Avancement ({progressStats.total} mesures) :
+              </span>
+              <span className="text-verifie">
+                ✓ {progressStats.counts.validee} validée(s)
+              </span>
+              <span>✎ {progressStats.counts.redaction} en rédaction</span>
+              <span className="text-or">€ {progressStats.counts.a_chiffrer} à chiffrer</span>
+              <span>◎ {progressStats.counts.relecture} en relecture</span>
+              <span className="text-encre-muted">○ {progressStats.counts.idee} idée(s)</span>
+            </div>
+            {role === "referent" && (
+              <span className="rounded-full border border-capital-eau/40 bg-capital-eau/10 px-2.5 py-0.5 text-capital-eau">
+                Commission : {scopedBlocIds.length} bloc(s) assigné(s)
+              </span>
+            )}
           </div>
         </div>
       )}

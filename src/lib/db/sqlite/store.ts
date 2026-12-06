@@ -756,6 +756,81 @@ export class SqliteStore implements DataStore {
     });
     return rows[0] ? mapVersion(rows[0]) : null;
   }
+
+  // ── Méthodes Sprint 2 (PostgreSQL requis ; stubs explicites sur SQLite legacy) ──
+  async updateProgramGovernance() {
+    throw new Error("Fonctionnalité réservée au driver PostgreSQL/Prisma.");
+  }
+  async createOrganization(): Promise<never> {
+    throw new Error("Fonctionnalité réservée au driver PostgreSQL/Prisma.");
+  }
+  async getOrganizationBySlug() {
+    return null;
+  }
+  async getOrganizationById() {
+    return null;
+  }
+  async listUserOrganizations() {
+    return [];
+  }
+  async listOrganizationMembers() {
+    return [];
+  }
+  async listOrganizationPrograms() {
+    return [];
+  }
+  async getOrganizationRole() {
+    return null;
+  }
+  async listBlocReferents() {
+    return {};
+  }
+  async setBlocReferents() {}
+  async getUserScopedBlocIds() {
+    return [];
+  }
+  async createInvitationLink(): Promise<never> {
+    throw new Error("Fonctionnalité réservée au driver PostgreSQL/Prisma.");
+  }
+  async getInvitationLinkByCode() {
+    return null;
+  }
+  async listProgramInvitationLinks() {
+    return [];
+  }
+  async revokeInvitationLink() {}
+  async redeemInvitationLink() {
+    return { ok: false as const, error: "PostgreSQL requis pour les liens d'invitation." };
+  }
+  async listThreads() {
+    return [];
+  }
+  async countThreadsByTarget() {
+    return {};
+  }
+  async getThread() {
+    return null;
+  }
+  async createThread(): Promise<never> {
+    throw new Error("Fonctionnalité réservée au driver PostgreSQL/Prisma.");
+  }
+  async updateThread() {}
+  async listComments() {
+    return [];
+  }
+  async createComment(): Promise<never> {
+    throw new Error("Fonctionnalité réservée au driver PostgreSQL/Prisma.");
+  }
+  async moderateComment() {}
+  async createNotification() {}
+  async listNotifications() {
+    return [];
+  }
+  async countUnreadNotifications() {
+    return 0;
+  }
+  async markNotificationRead() {}
+  async markAllNotificationsRead() {}
 }
 
 function mapCitizenBudget(r: Row): CitizenBudget {

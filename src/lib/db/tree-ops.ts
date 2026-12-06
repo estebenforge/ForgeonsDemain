@@ -5,9 +5,12 @@ import type { Bloc, Chapter, Intention, Measure, PropositionPayload } from "@/ty
 // une seule et même logique. Aucune fusion automatique, aucun écrasement caché :
 // on remplace le nœud ciblé par sa version patchée, le reste est recopié tel quel.
 
-/** Champs d'une mesure modifiables depuis l'éditeur (dont provenance/réutilisation). */
+/** Champs d'une mesure modifiables depuis l'éditeur (dont statut éditorial et provenance). */
 export type MeasurePatch = Partial<
-  Pick<Measure, "title" | "body" | "costing" | "smart" | "stars" | "copiedFrom" | "reuses" | "sources">
+  Pick<
+    Measure,
+    "title" | "body" | "status" | "costing" | "smart" | "stars" | "copiedFrom" | "reuses" | "sources"
+  >
 >;
 
 /** Un bloc et un chapitre : titre + introduction facultative (+ provenance/réutilisation). */
@@ -83,6 +86,23 @@ export type LocatedNode =
   | { kind: "measure"; node: Measure };
 
 type Removed = LocatedNode;
+
+/** Retourne l'id du bloc parent contenant `nodeId` (ou `nodeId` lui-même si c'est un bloc). */
+export function findBlocIdForNode(blocs: Bloc[], nodeId: string): string | null {
+  for (const b of blocs) {
+    if (b.id === nodeId) return b.id;
+    for (const c of b.chapters) {
+      if (c.id === nodeId) return b.id;
+      for (const it of c.intentions) {
+        if (it.id === nodeId) return b.id;
+        for (const m of it.measures) {
+          if (m.id === nodeId) return b.id;
+        }
+      }
+    }
+  }
+  return null;
+}
 
 /** Retrouve un nœud (et son type) par son id, sans le retirer. Sert au fork. */
 export function findNode(blocs: Bloc[], id: string): LocatedNode | null {

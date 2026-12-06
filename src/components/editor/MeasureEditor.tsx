@@ -1,8 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import type { CapitalValue, IndicativeCosting, Measure, SmartObjective, Source } from "@/types";
+import type {
+  CapitalValue,
+  IndicativeCosting,
+  Measure,
+  MeasureStatus,
+  SmartObjective,
+  Source,
+} from "@/types";
 import type { MeasurePatch } from "@/lib/db/tree-ops";
+import { MEASURE_STATUS_LABELS, MEASURE_STATUS_ORDER } from "@/lib/permissions";
 import { IndicatifTag, StarCount } from "@/components/ui";
 import { SourcesEditor } from "@/components/SourcesEditor";
 import { DeleteButton } from "./DeleteButton";
@@ -31,6 +39,7 @@ export function MeasureEditor({
   onSave: (input: {
     title: string;
     body: string;
+    status: MeasureStatus;
     costing: IndicativeCosting;
     smart: SmartObjective | null;
     detach: boolean;
@@ -106,6 +115,7 @@ export function MeasureEditor({
     onSave({
       title: measure.title,
       body: measure.body,
+      status: measure.status ?? "idee",
       costing: measure.costing,
       smart: nextSmart,
       detach: contentChanged,
@@ -150,6 +160,29 @@ export function MeasureEditor({
       )}
 
       <div className="card p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="label">Statut éditorial (atelier)</div>
+          <div className="flex flex-wrap gap-1.5">
+            {MEASURE_STATUS_ORDER.map((st) => {
+              const active = (measure.status ?? "idee") === st;
+              return (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => onChange({ status: st })}
+                  className={`rounded-full border px-2.5 py-1 text-xs transition ${
+                    active
+                      ? "border-encre bg-encre text-creme-50"
+                      : "border-trait bg-creme-100 text-encre-muted hover:border-encre-muted"
+                  }`}
+                >
+                  {MEASURE_STATUS_LABELS[st]}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="label mb-1">Titre de la mesure</div>
         <input
           className="field text-base font-medium"

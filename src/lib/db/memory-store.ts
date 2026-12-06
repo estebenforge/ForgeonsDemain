@@ -4,16 +4,29 @@ import type {
   CitizenMeasureOverride,
   Costing,
   Evaluation,
+  InvitationLink,
   MacroBudget,
+  NotificationItem,
+  NotificationType,
+  Organization,
+  OrganizationMember,
+  OrganizationRole,
   Program,
+  ProgramGovernance,
   ProgramVersion,
   Proposition,
   PropositionState,
   PropositionVote,
   Simulation,
+  Thread,
+  ThreadComment,
+  ThreadScope,
+  ThreadStatus,
+  ThreadTargetType,
   User,
   VoteValue,
 } from "@/types";
+import { ROLE_RANK } from "@/lib/permissions";
 import type { DataStore, OAuthUserInput } from "./types";
 import type {
   Bloc,
@@ -30,6 +43,13 @@ const CITIZEN_BUDGETS: CitizenBudget[] = [];
 const CITIZEN_BUDGET_MEMBERS: { citizenBudgetId: string; userId: string; role: CitizenBudgetRole }[] = [];
 const PROGRAM_VERSIONS: ProgramVersion[] = [];
 const PROPOSITION_VOTES: PropositionVote[] = [];
+const ORGANIZATIONS: Organization[] = [];
+const ORGANIZATION_MEMBERS: OrganizationMember[] = [];
+const BLOC_REFERENTS: { blocId: string; userId: string }[] = [];
+const INVITATION_LINKS: InvitationLink[] = [];
+const THREADS: Thread[] = [];
+const COMMENTS: ThreadComment[] = [];
+const NOTIFICATIONS: NotificationItem[] = [];
 import {
   addChapterTree,
   addIntentionTree,
@@ -85,13 +105,29 @@ export class MemoryStore implements DataStore {
 
   async updateProgram(
     programId: string,
-    patch: { title?: string; resume?: string; visibility?: Visibility },
+    patch: {
+      title?: string;
+      resume?: string;
+      visibility?: Visibility;
+      organizationId?: string | null;
+    },
   ): Promise<void> {
     const program = PROGRAMS.find((p) => p.id === programId);
     if (!program) return;
     if (patch.title !== undefined) program.title = patch.title;
     if (patch.resume !== undefined) program.resume = patch.resume;
     if (patch.visibility !== undefined) program.visibility = patch.visibility;
+    if (patch.organizationId !== undefined) {
+      program.organizationId = patch.organizationId ?? undefined;
+    }
+  }
+
+  async updateProgramGovernance(
+    programId: string,
+    governance: ProgramGovernance,
+  ): Promise<void> {
+    const program = PROGRAMS.find((p) => p.id === programId);
+    if (program) program.governance = governance;
   }
 
   async deleteProgram(programId: string): Promise<void> {
@@ -414,6 +450,341 @@ export class MemoryStore implements DataStore {
   }
 
   async getVersion(id: string): Promise<ProgramVersion | null> {
-    return PROGRAM_VERSIONS.find(v => v.id === id) ?? null;
+    return PROGRAM_VERSIONS.find((v) => v.id === id) ?? null;
+  }
+
+  // ── Sprint 2 (in-memory) ──────────────────────────────────────────────────
+
+  async createOrganization(input: {
+    name: string;
+    slug: string;
+    description?: string;
+    websiteUrl?: string;
+    adminUserId: string;
+  }): Promise<Organization> {
+    const org: Organization = {
+      id: `org-${crypto.randomUUID().slice(0, 8)}`,
+      slug: input.slug,
+      name: input.name,
+      ...(input.description ? { description: input.description } : {}),
+      ...(input.websiteUrl ? { websiteUrl: input.websiteUrl } : {}),
+      verified: false,
+      createdAt: new Date().toISOString(),
+    };
+    ORGANIZATIONS.push(org);
+    ORGANIZATION_MEMBERS.push({
+      organizationId: org.id,
+      userId: input.adminUserId,
+      role: "admin",
+      joinedAt: org.createdAt,
+    });
+    return org;
+  }
+
+  async getOrganizationBySlug(slug: string): Promise<Organization | null> {
+    return ORGANIZATIONS.find((o) => o.slug === slug) ?? null;
+  }
+
+  async getOrganizationById(id: string): Promise<Organization | null> {
+    return ORGANIZATIONS.find((o) => o.id === id) ?? null;
+  }
+
+  async listUserOrganizations(
+    userId: string,
+  ): Promise<(Organization & { myRole: OrganizationRole })[]> {
+    return ORGANIZATION_MEMBERS.filter((m) => m.userId === userId)
+      .map((m) => {
+        const o = ORGANIZATIONS.find((x) => x.id === m.organizationId);
+        return o ? { ...o, myRole: m.role } : null;
+      })
+      .filter((x): x is Organization & { myRole: OrganizationRole } => x !== null);
+  }
+
+  async listOrganizationMembers(organizationId: string): Promise<OrganizationMember[]> {
+    return ORGANIZATION_MEMBERS.filter((m) => m.organizationId === organizationId);
+  }
+
+  async listOrganizationPrograms(
+    organizationId: string,
+    includePrivate: boolean,
+  ): Promise<Program[]> {
+    return PROGRAMS.filter(
+      (p) => p.organizationId === organizationId && (includePrivate || p.visibility === "public"),
+    );
+  }
+
+  async getOrganizationRole(
+    organizationId: string,
+    userId: string,
+  ): Promise<OrganizationRole | null> {
+    return (
+      ORGANIZATION_MEMBERS.find(
+        (m) => m.organizationId === organizationId && m.userId === userId,
+      )?.role ?? null
+    );
+  }
+
+  async listBlocReferents(programId: string): Promise<Record<string, string[]>> {
+    const p = PROGRAMS.find((x) => x.id === programId);
+    if (!p) return {};
+    const blocIds = new Set(p.blocs.map((b) => b.id));
+    const out: Record<string, string[]> = {};
+    for (const r of BLOC_REFERENTS) {
+      if (!blocIds.has(r.blocId)) continue;
+      if (!out[r.blocId]) out[r.blocId] = [];
+      out[r.blocId].push(r.userId);
+    }
+    return out;
+  }
+
+  async setBlocReferents(blocId: string, userIds: string[]): Promise<void> {
+    for (let i = BLOC_REFERENTS.length - 1; i >= 0; i--) {
+      if (BLOC_REFERENTS[i].blocId === blocId) BLOC_REFERENTS.splice(i, 1);
+    }
+    for (const u of new Set(userIds)) {
+      BLOC_REFERENTS.push({ blocId, userId: u });
+    }
+  }
+
+  async getUserScopedBlocIds(programId: string, userId: string): Promise<string[]> {
+    const p = PROGRAMS.find((x) => x.id === programId);
+    if (!p) return [];
+    const blocIds = new Set(p.blocs.map((b) => b.id));
+    return BLOC_REFERENTS.filter((r) => r.userId === userId && blocIds.has(r.blocId)).map(
+      (r) => r.blocId,
+    );
+  }
+
+  async createInvitationLink(input: {
+    programId: string;
+    role: Role;
+    scopedBlocIds: string[];
+    createdById: string;
+    expiresAt: Date;
+    maxUses?: number | null;
+  }): Promise<InvitationLink> {
+    const link: InvitationLink = {
+      id: `inv-${crypto.randomUUID().slice(0, 8)}`,
+      code: crypto.randomUUID().replace(/-/g, ""),
+      scope: "program",
+      programId: input.programId,
+      programRole: input.role,
+      scopedBlocIds: input.role === "referent" ? input.scopedBlocIds : [],
+      createdById: input.createdById,
+      expiresAt: input.expiresAt.toISOString(),
+      maxUses: input.maxUses ?? null,
+      useCount: 0,
+      revokedAt: null,
+      createdAt: new Date().toISOString(),
+    };
+    INVITATION_LINKS.push(link);
+    return link;
+  }
+
+  async getInvitationLinkByCode(code: string): Promise<InvitationLink | null> {
+    return INVITATION_LINKS.find((l) => l.code === code) ?? null;
+  }
+
+  async listProgramInvitationLinks(programId: string): Promise<InvitationLink[]> {
+    return INVITATION_LINKS.filter((l) => l.programId === programId);
+  }
+
+  async revokeInvitationLink(id: string, programId: string): Promise<void> {
+    const l = INVITATION_LINKS.find((x) => x.id === id && x.programId === programId);
+    if (l) l.revokedAt = new Date().toISOString();
+  }
+
+  async redeemInvitationLink(
+    code: string,
+    userId: string,
+  ): Promise<
+    { ok: true; programId: string; programSlug: string } | { ok: false; error: string }
+  > {
+    const link = INVITATION_LINKS.find((l) => l.code === code);
+    if (!link || !link.programId) return { ok: false, error: "Lien introuvable." };
+    if (link.revokedAt) return { ok: false, error: "Lien révoqué." };
+    if (new Date(link.expiresAt).getTime() < Date.now()) {
+      return { ok: false, error: "Lien expiré." };
+    }
+    if (link.maxUses != null && link.useCount >= link.maxUses) {
+      return { ok: false, error: "Quota atteint." };
+    }
+    const prog = PROGRAMS.find((p) => p.id === link.programId);
+    if (!prog) return { ok: false, error: "Programme introuvable." };
+    const granted = link.programRole ?? "contributeur";
+    const existing = MEMBERSHIPS.find(
+      (m) => m.programId === prog.id && m.userId === userId,
+    );
+    if (!existing) {
+      MEMBERSHIPS.push({ programId: prog.id, userId, role: granted });
+    } else if (ROLE_RANK[granted] < ROLE_RANK[existing.role]) {
+      existing.role = granted;
+    }
+    if (granted === "referent") {
+      for (const bid of link.scopedBlocIds) {
+        if (!BLOC_REFERENTS.some((r) => r.blocId === bid && r.userId === userId)) {
+          BLOC_REFERENTS.push({ blocId: bid, userId });
+        }
+      }
+    }
+    link.useCount++;
+    return { ok: true, programId: prog.id, programSlug: prog.slug };
+  }
+
+  async listThreads(
+    programId: string,
+    opts: { includeInternal: boolean; targetType?: ThreadTargetType; targetId?: string },
+  ): Promise<Thread[]> {
+    return THREADS.filter(
+      (t) =>
+        t.programId === programId &&
+        (opts.includeInternal || t.scope === "public") &&
+        (!opts.targetType || t.targetType === opts.targetType) &&
+        (!opts.targetId || t.targetId === opts.targetId),
+    ).map((t) => ({
+      ...t,
+      commentCount: COMMENTS.filter((c) => c.threadId === t.id).length,
+    }));
+  }
+
+  async countThreadsByTarget(
+    programId: string,
+    includeInternal: boolean,
+  ): Promise<Record<string, number>> {
+    const out: Record<string, number> = {};
+    for (const t of THREADS) {
+      if (t.programId !== programId || !t.targetId) continue;
+      if (!includeInternal && t.scope !== "public") continue;
+      out[t.targetId] = (out[t.targetId] ?? 0) + 1;
+    }
+    return out;
+  }
+
+  async getThread(id: string): Promise<Thread | null> {
+    const t = THREADS.find((x) => x.id === id);
+    if (!t) return null;
+    return { ...t, commentCount: COMMENTS.filter((c) => c.threadId === t.id).length };
+  }
+
+  async createThread(input: {
+    programId: string;
+    authorId: string;
+    title: string;
+    body: string;
+    scope: ThreadScope;
+    targetType?: ThreadTargetType | null;
+    targetId?: string | null;
+  }): Promise<Thread> {
+    const now = new Date().toISOString();
+    const t: Thread = {
+      id: `th-${crypto.randomUUID().slice(0, 8)}`,
+      programId: input.programId,
+      authorId: input.authorId,
+      title: input.title,
+      body: input.body,
+      targetType: input.targetType ?? null,
+      targetId: input.targetId ?? null,
+      scope: input.scope,
+      status: "ouvert",
+      pinned: false,
+      commentCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    THREADS.push(t);
+    return t;
+  }
+
+  async updateThread(
+    id: string,
+    patch: {
+      status?: ThreadStatus;
+      pinned?: boolean;
+      resolvedById?: string | null;
+      convertedPropositionId?: string | null;
+    },
+  ): Promise<void> {
+    const t = THREADS.find((x) => x.id === id);
+    if (!t) return;
+    if (patch.status !== undefined) t.status = patch.status;
+    if (patch.pinned !== undefined) t.pinned = patch.pinned;
+    if (patch.resolvedById !== undefined) t.resolvedById = patch.resolvedById;
+    if (patch.convertedPropositionId !== undefined) {
+      t.convertedPropositionId = patch.convertedPropositionId;
+    }
+    t.updatedAt = new Date().toISOString();
+  }
+
+  async listComments(threadId: string): Promise<ThreadComment[]> {
+    return COMMENTS.filter((c) => c.threadId === threadId);
+  }
+
+  async createComment(input: {
+    threadId: string;
+    authorId: string;
+    parentId?: string | null;
+    body: string;
+  }): Promise<ThreadComment> {
+    const now = new Date().toISOString();
+    const c: ThreadComment = {
+      id: `cm-${crypto.randomUUID().slice(0, 8)}`,
+      threadId: input.threadId,
+      authorId: input.authorId,
+      parentId: input.parentId ?? null,
+      body: input.body,
+      isModerated: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    COMMENTS.push(c);
+    return c;
+  }
+
+  async moderateComment(commentId: string, isModerated: boolean): Promise<void> {
+    const c = COMMENTS.find((x) => x.id === commentId);
+    if (c) c.isModerated = isModerated;
+  }
+
+  async createNotification(input: {
+    userId: string;
+    actorId?: string | null;
+    programId?: string | null;
+    type: NotificationType;
+    title: string;
+    body?: string | null;
+    linkUrl?: string | null;
+  }): Promise<void> {
+    NOTIFICATIONS.unshift({
+      id: `notif-${crypto.randomUUID().slice(0, 8)}`,
+      userId: input.userId,
+      actorId: input.actorId ?? null,
+      programId: input.programId ?? null,
+      type: input.type,
+      title: input.title,
+      body: input.body ?? null,
+      linkUrl: input.linkUrl ?? null,
+      readAt: null,
+      createdAt: new Date().toISOString(),
+    });
+  }
+
+  async listNotifications(userId: string, limit = 40): Promise<NotificationItem[]> {
+    return NOTIFICATIONS.filter((n) => n.userId === userId).slice(0, limit);
+  }
+
+  async countUnreadNotifications(userId: string): Promise<number> {
+    return NOTIFICATIONS.filter((n) => n.userId === userId && !n.readAt).length;
+  }
+
+  async markNotificationRead(notificationId: string, userId: string): Promise<void> {
+    const n = NOTIFICATIONS.find((x) => x.id === notificationId && x.userId === userId);
+    if (n && !n.readAt) n.readAt = new Date().toISOString();
+  }
+
+  async markAllNotificationsRead(userId: string): Promise<void> {
+    const now = new Date().toISOString();
+    for (const n of NOTIFICATIONS) {
+      if (n.userId === userId && !n.readAt) n.readAt = now;
+    }
   }
 }

@@ -202,6 +202,12 @@ function MeasureCard({
         </span>
         <ForkButton sourceSlug={slug} nodeId={measure.id} kind="measure" />
         <Link
+          href={`/programme/${slug}/debats?targetType=measure&targetId=${measure.id}`}
+          className="btn px-2 py-1 text-xs"
+        >
+          💬 Débattre
+        </Link>
+        <Link
           href={`/programme/${slug}/proposer?kind=modifier-mesure&measureId=${measure.id}`}
           className="btn px-2 py-1 text-xs"
         >

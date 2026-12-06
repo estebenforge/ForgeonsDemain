@@ -9,6 +9,7 @@ import { devSignInAction, oauthSignInAction, signOutAction } from "./actions";
 const ROLE_FR: Record<Role, string> = {
   proprietaire: "propriétaire",
   collaborateur: "collaborateur",
+  referent: "référent de bloc",
   moderateur: "modérateur",
   contributeur: "contributeur",
   auditeur: "auditeur",

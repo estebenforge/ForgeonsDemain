@@ -7,14 +7,21 @@ import {
   canAssignRole,
   canRemoveMember,
   currentUserId,
+  requireEditor,
   requireModerator,
+  requireOwner,
 } from "@/lib/auth/guards";
-import type { Role } from "@/types";
-
-import { roleSchema } from "@/lib/validation";
+import {
+  governanceSchema,
+  invitationCreateSchema,
+  roleSchema,
+} from "@/lib/validation";
+import type { InvitationLink, ProgramGovernance, Role } from "@/types";
 
 function revalidateCommunaute(slug: string, programId: string) {
   revalidatePath(`/programme/${slug}`);
+  revalidatePath(`/programme/${slug}/propositions`);
+  revalidatePath(`/editeur/${programId}`);
   revalidatePath(`/editeur/${programId}/communaute`);
 }
 
@@ -51,6 +58,14 @@ export async function setMemberRoleAction(input: {
   }
 
   await store.setMemberRole(input.programId, input.targetUserId, parsedRole.data);
+  await store.createNotification({
+    userId: input.targetUserId,
+    actorId: myId,
+    programId: program.id,
+    type: "role_modifie",
+    title: `Votre rôle sur « ${program.title} » est désormais : ${parsedRole.data}`,
+    linkUrl: `/programme/${program.slug}`,
+  });
   revalidateCommunaute(program.slug, input.programId);
   return { ok: true };
 }
@@ -103,7 +118,10 @@ export async function inviteMemberAction(input: {
   const store = getStore();
   const user = await store.getUserByEmail(input.email.trim().toLowerCase());
   if (!user) {
-    return { error: `Aucun compte trouvé pour l'adresse « ${input.email} ». L'utilisateur doit d'abord se connecter sur Forgeons Demain.` };
+    return {
+      error:
+        "Aucun compte trouvé pour cette adresse. Créez plutôt un lien d'invitation partageable ci-dessous.",
+    };
   }
 
   const existing = (await store.listMemberships(input.programId)).find(
@@ -113,7 +131,118 @@ export async function inviteMemberAction(input: {
     return { error: `${user.name} est déjà membre (${existing.role}).` };
   }
 
+  const program = await store.getProgramById(input.programId);
   await store.setMemberRole(input.programId, user.id, input.role);
-  revalidateCommunaute(input.slug, input.programId);
+  revalidateCommunaute(program?.slug ?? input.slug, input.programId);
+  return { ok: true };
+}
+
+/** Assigne les référents d'un Bloc (commission thématique). */
+export async function setBlocReferentsAction(input: {
+  programId: string;
+  blocId: string;
+  userIds: string[];
+}): Promise<{ ok: true } | { error: string }> {
+  await requireEditor(input.programId);
+  const store = getStore();
+  const program = await store.getProgramById(input.programId);
+  if (!program) return { error: "Programme introuvable." };
+  if (!program.blocs.some((b) => b.id === input.blocId)) {
+    return { error: "Bloc introuvable dans ce programme." };
+  }
+
+  const memberIds = new Set(
+    (await store.listMemberships(input.programId)).map((m) => m.userId),
+  );
+  const validUserIds = input.userIds.filter((uid) => memberIds.has(uid));
+
+  await store.setBlocReferents(input.blocId, validUserIds);
+  revalidateCommunaute(program.slug, input.programId);
+  return { ok: true };
+}
+
+/** Crée un lien d'invitation partageable `/rejoindre/[code]`. */
+export async function createInvitationLinkAction(input: {
+  programId: string;
+  role: "collaborateur" | "referent" | "moderateur" | "contributeur";
+  scopedBlocIds: string[];
+  expiresInDays: number;
+  maxUses?: number | null;
+}): Promise<{ ok: true; link: InvitationLink } | { error: string }> {
+  const myRole = await requireModerator(input.programId);
+  const myId = await currentUserId();
+  if (!myId) return { error: "Connexion requise." };
+
+  const parsed = invitationCreateSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Paramètres invalides." };
+  }
+  if (!assignableRoles(myRole).includes(parsed.data.role)) {
+    return { error: "Vous ne pouvez pas créer d'invitation pour ce rôle." };
+  }
+
+  const store = getStore();
+  const program = await store.getProgramById(parsed.data.programId);
+  if (!program) return { error: "Programme introuvable." };
+
+  const validBlocIds =
+    parsed.data.role === "referent"
+      ? parsed.data.scopedBlocIds.filter((bid) =>
+          program.blocs.some((b) => b.id === bid),
+        )
+      : [];
+
+  const expiresAt = new Date(
+    Date.now() + parsed.data.expiresInDays * 24 * 60 * 60 * 1000,
+  );
+  const link = await store.createInvitationLink({
+    programId: program.id,
+    role: parsed.data.role,
+    scopedBlocIds: validBlocIds,
+    createdById: myId,
+    expiresAt,
+    maxUses: parsed.data.maxUses ?? null,
+  });
+
+  revalidateCommunaute(program.slug, program.id);
+  return { ok: true, link };
+}
+
+/** Révoque un lien d'invitation existant. */
+export async function revokeInvitationLinkAction(input: {
+  programId: string;
+  linkId: string;
+}): Promise<{ ok: true } | { error: string }> {
+  await requireModerator(input.programId);
+  const store = getStore();
+  const program = await store.getProgramById(input.programId);
+  await store.revokeInvitationLink(input.linkId, input.programId);
+  if (program) revalidateCommunaute(program.slug, program.id);
+  return { ok: true };
+}
+
+/** Met à jour les règles de vote et d'ouverture des propositions (propriétaire uniquement). */
+export async function saveGovernanceAction(input: {
+  programId: string;
+  governance: ProgramGovernance;
+}): Promise<{ ok: true } | { error: string }> {
+  await requireOwner(input.programId);
+  const parsed = governanceSchema.safeParse(input.governance);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Règles de vote invalides." };
+  }
+  const store = getStore();
+  const program = await store.getProgramById(input.programId);
+  if (!program) return { error: "Programme introuvable." };
+
+  await store.updateProgramGovernance(program.id, {
+    voteMode: parsed.data.voteMode,
+    voteThresholdCount: parsed.data.voteThresholdCount,
+    voteThresholdPercent: parsed.data.voteThresholdPercent,
+    voteMinVoters: parsed.data.voteMinVoters ?? null,
+    voteDurationDays: parsed.data.voteDurationDays ?? null,
+    propositionsPolicy: parsed.data.propositionsPolicy,
+  });
+  revalidateCommunaute(program.slug, program.id);
   return { ok: true };
 }

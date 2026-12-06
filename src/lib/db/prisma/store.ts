@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
 import type {
   Badge,
@@ -10,13 +11,21 @@ import type {
   Evaluation,
   IndicativeCosting,
   Intention,
+  InvitationLink,
   MacroBudget,
   Measure,
+  MeasureStatus,
   Membership,
+  NotificationItem,
+  NotificationType,
+  Organization,
+  OrganizationMember,
+  OrganizationRole,
   PremiersJours,
   PremiersJoursItem,
   PremiersJoursPhase as DomainPJPhase,
   Program,
+  ProgramGovernance,
   ProgramVersion,
   Proposition,
   PropositionKind as DomainPropKind,
@@ -28,10 +37,16 @@ import type {
   Simulation,
   SmartObjective,
   Source,
+  Thread,
+  ThreadComment,
+  ThreadScope,
+  ThreadStatus,
+  ThreadTargetType,
   User,
   Visibility,
   VoteValue,
 } from "@/types";
+import { ROLE_RANK } from "@/lib/permissions";
 import type {
   BlocPatch,
   ChapterPatch,
@@ -285,6 +300,7 @@ function mapProgram(row: ProgramWithTree): Program {
           id: m.id,
           title: m.title,
           body: m.body,
+          status: m.status as MeasureStatus,
           stars: m.starsCount,
           costing: asJson<IndicativeCosting>(m.legacyCosting) ?? DEFAULT_COSTING,
           ...(asJson<SmartObjective>(m.smartObjective)
@@ -310,8 +326,17 @@ function mapProgram(row: ProgramWithTree): Program {
     slug: row.slug,
     title: row.title,
     ownerId: row.ownerId,
+    ...(row.organizationId ? { organizationId: row.organizationId } : {}),
     visibility: row.visibility as Visibility,
     version: normalizeVersionLabel(row.versionLabel),
+    governance: {
+      voteMode: row.voteMode as "COUNT" | "PERCENT",
+      voteThresholdCount: row.voteThresholdCount,
+      voteThresholdPercent: row.voteThresholdPercent,
+      voteMinVoters: row.voteMinVoters,
+      voteDurationDays: row.voteDurationDays,
+      propositionsPolicy: row.propositionsPolicy as "membres_uniquement" | "ouvert_a_tous",
+    },
     avantPropos: row.avantPropos,
     resume: row.resume,
     stars: row.starsCount,
@@ -346,6 +371,7 @@ function mapDomainRole(role: string): Role {
   if (
     role === "proprietaire" ||
     role === "collaborateur" ||
+    role === "referent" ||
     role === "moderateur" ||
     role === "contributeur" ||
     role === "auditeur"
@@ -363,6 +389,8 @@ function mapProposition(row: {
   targetLabel: string;
   authorId: string;
   state: PrismaPropState;
+  refusalReason?: string | null;
+  voteClosesAt?: Date | null;
   createdAt: Date;
   payload: Prisma.JsonValue;
   diff: Prisma.JsonValue;
@@ -395,6 +423,8 @@ function mapProposition(row: {
     ...(diffMeta.avant ? { avant: diffMeta.avant } : {}),
     ...(diffMeta.apres ? { apres: diffMeta.apres } : {}),
     ...(diffMeta.impact ? { impact: diffMeta.impact } : {}),
+    ...(row.refusalReason ? { refusalReason: row.refusalReason } : {}),
+    ...(row.voteClosesAt ? { voteClosesAt: row.voteClosesAt.toISOString() } : {}),
     ...(diffMeta.attestations ? { attestations: diffMeta.attestations } : {}),
     ...(diffMeta.stars !== undefined ? { stars: diffMeta.stars } : {}),
     ...(payload && typeof payload === "object" && "kind" in payload ? { payload } : {}),
@@ -535,6 +565,7 @@ export class PrismaStore implements DataStore {
           slug: program.slug,
           title: program.title,
           ownerId,
+          ...(program.organizationId ? { organizationId: program.organizationId } : {}),
           visibility: program.visibility,
           versionLabel: normalizeVersionLabel(program.version),
           avantPropos: program.avantPropos,
@@ -572,7 +603,12 @@ export class PrismaStore implements DataStore {
 
   async updateProgram(
     programId: string,
-    patch: { title?: string; resume?: string; visibility?: Visibility },
+    patch: {
+      title?: string;
+      resume?: string;
+      visibility?: Visibility;
+      organizationId?: string | null;
+    },
   ): Promise<void> {
     const prisma = getPrisma();
     await prisma.program.update({
@@ -580,6 +616,9 @@ export class PrismaStore implements DataStore {
       data: {
         ...(patch.title !== undefined ? { title: patch.title } : {}),
         ...(patch.resume !== undefined ? { resume: patch.resume } : {}),
+        ...(patch.organizationId !== undefined
+          ? { organizationId: patch.organizationId }
+          : {}),
         ...(patch.visibility !== undefined
           ? {
               visibility: patch.visibility,
@@ -587,6 +626,24 @@ export class PrismaStore implements DataStore {
             }
           : {}),
         revision: { increment: 1 },
+      },
+    });
+  }
+
+  async updateProgramGovernance(
+    programId: string,
+    governance: ProgramGovernance,
+  ): Promise<void> {
+    const prisma = getPrisma();
+    await prisma.program.update({
+      where: { id: programId },
+      data: {
+        voteMode: governance.voteMode,
+        voteThresholdCount: governance.voteThresholdCount,
+        voteThresholdPercent: governance.voteThresholdPercent,
+        voteMinVoters: governance.voteMinVoters ?? null,
+        voteDurationDays: governance.voteDurationDays ?? null,
+        propositionsPolicy: governance.propositionsPolicy,
       },
     });
   }
@@ -822,6 +879,7 @@ export class PrismaStore implements DataStore {
   async updatePropositionState(
     id: string,
     state: DomainPropState,
+    meta?: { decidedById?: string; refusalReason?: string; voteClosesAt?: string | null },
   ): Promise<void> {
     const prisma = getPrisma();
     await prisma.proposition.update({
@@ -829,7 +887,16 @@ export class PrismaStore implements DataStore {
       data: {
         state: toDbPropState(state),
         ...(state === "acceptee" || state === "refusee"
-          ? { decidedAt: new Date() }
+          ? {
+              decidedAt: new Date(),
+              ...(meta?.decidedById ? { decidedById: meta.decidedById } : {}),
+            }
+          : {}),
+        ...(meta?.refusalReason !== undefined
+          ? { refusalReason: meta.refusalReason }
+          : {}),
+        ...(meta?.voteClosesAt !== undefined
+          ? { voteClosesAt: meta.voteClosesAt ? new Date(meta.voteClosesAt) : null }
           : {}),
       },
     });
@@ -940,6 +1007,7 @@ export class PrismaStore implements DataStore {
       data: {
         ...(patch.title !== undefined ? { title: patch.title } : {}),
         ...(patch.body !== undefined ? { body: patch.body } : {}),
+        ...(patch.status !== undefined ? { status: patch.status } : {}),
         ...(nextCosting ? { legacyCosting: toJsonInput(nextCosting) } : {}),
         ...(patch.smart !== undefined
           ? {
@@ -1554,6 +1622,643 @@ export class PrismaStore implements DataStore {
     const prisma = getPrisma();
     await prisma.citizenBudgetMember.deleteMany({
       where: { citizenBudgetId: budgetId, userId },
+    });
+  }
+
+  // ── Organisations / Partis (Sprint 2) ─────────────────────────────────────
+
+  async createOrganization(input: {
+    name: string;
+    slug: string;
+    description?: string;
+    websiteUrl?: string;
+    adminUserId: string;
+  }): Promise<Organization> {
+    const prisma = getPrisma();
+    const org = await prisma.organization.create({
+      data: {
+        name: input.name,
+        slug: input.slug,
+        description: input.description ?? null,
+        websiteUrl: input.websiteUrl ?? null,
+        members: {
+          create: { userId: input.adminUserId, role: "admin" },
+        },
+      },
+    });
+    return {
+      id: org.id,
+      slug: org.slug,
+      name: org.name,
+      ...(org.description ? { description: org.description } : {}),
+      ...(org.logoUrl ? { logoUrl: org.logoUrl } : {}),
+      ...(org.websiteUrl ? { websiteUrl: org.websiteUrl } : {}),
+      verified: org.verified,
+      createdAt: org.createdAt.toISOString(),
+    };
+  }
+
+  async getOrganizationBySlug(slug: string): Promise<Organization | null> {
+    const prisma = getPrisma();
+    const org = await prisma.organization.findUnique({ where: { slug } });
+    if (!org) return null;
+    return {
+      id: org.id,
+      slug: org.slug,
+      name: org.name,
+      ...(org.description ? { description: org.description } : {}),
+      ...(org.logoUrl ? { logoUrl: org.logoUrl } : {}),
+      ...(org.websiteUrl ? { websiteUrl: org.websiteUrl } : {}),
+      verified: org.verified,
+      createdAt: org.createdAt.toISOString(),
+    };
+  }
+
+  async getOrganizationById(id: string): Promise<Organization | null> {
+    const prisma = getPrisma();
+    const org = await prisma.organization.findUnique({ where: { id } });
+    if (!org) return null;
+    return {
+      id: org.id,
+      slug: org.slug,
+      name: org.name,
+      ...(org.description ? { description: org.description } : {}),
+      ...(org.logoUrl ? { logoUrl: org.logoUrl } : {}),
+      ...(org.websiteUrl ? { websiteUrl: org.websiteUrl } : {}),
+      verified: org.verified,
+      createdAt: org.createdAt.toISOString(),
+    };
+  }
+
+  async listUserOrganizations(
+    userId: string,
+  ): Promise<(Organization & { myRole: OrganizationRole })[]> {
+    const prisma = getPrisma();
+    const rows = await prisma.organizationMember.findMany({
+      where: { userId },
+      include: { organization: true },
+      orderBy: { joinedAt: "desc" },
+    });
+    return rows.map((r) => ({
+      id: r.organization.id,
+      slug: r.organization.slug,
+      name: r.organization.name,
+      ...(r.organization.description ? { description: r.organization.description } : {}),
+      ...(r.organization.logoUrl ? { logoUrl: r.organization.logoUrl } : {}),
+      ...(r.organization.websiteUrl ? { websiteUrl: r.organization.websiteUrl } : {}),
+      verified: r.organization.verified,
+      createdAt: r.organization.createdAt.toISOString(),
+      myRole: r.role as OrganizationRole,
+    }));
+  }
+
+  async listOrganizationMembers(organizationId: string): Promise<OrganizationMember[]> {
+    const prisma = getPrisma();
+    const rows = await prisma.organizationMember.findMany({
+      where: { organizationId },
+      orderBy: { joinedAt: "asc" },
+    });
+    return rows.map((r) => ({
+      organizationId: r.organizationId,
+      userId: r.userId,
+      role: r.role as OrganizationRole,
+      joinedAt: r.joinedAt.toISOString(),
+    }));
+  }
+
+  async listOrganizationPrograms(
+    organizationId: string,
+    includePrivate: boolean,
+  ): Promise<Program[]> {
+    const prisma = getPrisma();
+    const rows = await prisma.program.findMany({
+      where: {
+        organizationId,
+        ...(includePrivate ? {} : { visibility: "public" }),
+      },
+      orderBy: { updatedAt: "desc" },
+      include: PROGRAM_TREE_INCLUDE,
+    });
+    return rows.map(mapProgram);
+  }
+
+  async getOrganizationRole(
+    organizationId: string,
+    userId: string,
+  ): Promise<OrganizationRole | null> {
+    const prisma = getPrisma();
+    const r = await prisma.organizationMember.findUnique({
+      where: { organizationId_userId: { organizationId, userId } },
+    });
+    return r ? (r.role as OrganizationRole) : null;
+  }
+
+  // ── Référents par Bloc (Commissions) ──────────────────────────────────────
+
+  async listBlocReferents(programId: string): Promise<Record<string, string[]>> {
+    const prisma = getPrisma();
+    const rows = await prisma.blocReferent.findMany({
+      where: { bloc: { programId } },
+    });
+    const map: Record<string, string[]> = {};
+    for (const r of rows) {
+      if (!map[r.blocId]) map[r.blocId] = [];
+      map[r.blocId].push(r.userId);
+    }
+    return map;
+  }
+
+  async setBlocReferents(blocId: string, userIds: string[]): Promise<void> {
+    const prisma = getPrisma();
+    const unique = Array.from(new Set(userIds));
+    await prisma.$transaction(async (tx) => {
+      await tx.blocReferent.deleteMany({ where: { blocId } });
+      if (unique.length > 0) {
+        await tx.blocReferent.createMany({
+          data: unique.map((userId) => ({ blocId, userId })),
+          skipDuplicates: true,
+        });
+      }
+    });
+  }
+
+  async getUserScopedBlocIds(programId: string, userId: string): Promise<string[]> {
+    const prisma = getPrisma();
+    const rows = await prisma.blocReferent.findMany({
+      where: { userId, bloc: { programId } },
+      select: { blocId: true },
+    });
+    return rows.map((r) => r.blocId);
+  }
+
+  // ── Liens d'invitation (/rejoindre/[code]) ────────────────────────────────
+
+  async createInvitationLink(input: {
+    programId: string;
+    role: Role;
+    scopedBlocIds: string[];
+    createdById: string;
+    expiresAt: Date;
+    maxUses?: number | null;
+  }): Promise<InvitationLink> {
+    const prisma = getPrisma();
+    const code = randomBytes(18).toString("base64url");
+    const row = await prisma.invitationLink.create({
+      data: {
+        code,
+        scope: "program",
+        programId: input.programId,
+        programRole: input.role,
+        scopedBlocIds: input.role === "referent" ? input.scopedBlocIds : [],
+        createdById: input.createdById,
+        expiresAt: input.expiresAt,
+        maxUses: input.maxUses ?? null,
+      },
+    });
+    return {
+      id: row.id,
+      code: row.code,
+      scope: row.scope,
+      ...(row.organizationId ? { organizationId: row.organizationId } : {}),
+      ...(row.programId ? { programId: row.programId } : {}),
+      ...(row.organizationRole
+        ? { organizationRole: row.organizationRole as OrganizationRole }
+        : {}),
+      ...(row.programRole ? { programRole: mapDomainRole(row.programRole) } : {}),
+      scopedBlocIds: row.scopedBlocIds,
+      createdById: row.createdById,
+      expiresAt: row.expiresAt.toISOString(),
+      maxUses: row.maxUses,
+      useCount: row.useCount,
+      revokedAt: row.revokedAt ? row.revokedAt.toISOString() : null,
+      createdAt: row.createdAt.toISOString(),
+    };
+  }
+
+  async getInvitationLinkByCode(code: string): Promise<InvitationLink | null> {
+    const prisma = getPrisma();
+    const row = await prisma.invitationLink.findUnique({ where: { code } });
+    if (!row) return null;
+    return {
+      id: row.id,
+      code: row.code,
+      scope: row.scope,
+      ...(row.organizationId ? { organizationId: row.organizationId } : {}),
+      ...(row.programId ? { programId: row.programId } : {}),
+      ...(row.organizationRole
+        ? { organizationRole: row.organizationRole as OrganizationRole }
+        : {}),
+      ...(row.programRole ? { programRole: mapDomainRole(row.programRole) } : {}),
+      scopedBlocIds: row.scopedBlocIds,
+      createdById: row.createdById,
+      expiresAt: row.expiresAt.toISOString(),
+      maxUses: row.maxUses,
+      useCount: row.useCount,
+      revokedAt: row.revokedAt ? row.revokedAt.toISOString() : null,
+      createdAt: row.createdAt.toISOString(),
+    };
+  }
+
+  async listProgramInvitationLinks(programId: string): Promise<InvitationLink[]> {
+    const prisma = getPrisma();
+    const rows = await prisma.invitationLink.findMany({
+      where: { programId },
+      orderBy: { createdAt: "desc" },
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      code: row.code,
+      scope: row.scope,
+      ...(row.programId ? { programId: row.programId } : {}),
+      ...(row.programRole ? { programRole: mapDomainRole(row.programRole) } : {}),
+      scopedBlocIds: row.scopedBlocIds,
+      createdById: row.createdById,
+      expiresAt: row.expiresAt.toISOString(),
+      maxUses: row.maxUses,
+      useCount: row.useCount,
+      revokedAt: row.revokedAt ? row.revokedAt.toISOString() : null,
+      createdAt: row.createdAt.toISOString(),
+    }));
+  }
+
+  async revokeInvitationLink(id: string, programId: string): Promise<void> {
+    const prisma = getPrisma();
+    await prisma.invitationLink.updateMany({
+      where: { id, programId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
+
+  async redeemInvitationLink(
+    code: string,
+    userId: string,
+  ): Promise<
+    { ok: true; programId: string; programSlug: string } | { ok: false; error: string }
+  > {
+    const prisma = getPrisma();
+    return prisma.$transaction(async (tx) => {
+      const link = await tx.invitationLink.findUnique({
+        where: { code },
+        include: { program: { select: { id: true, slug: true, title: true } } },
+      });
+      if (!link || !link.programId || !link.program) {
+        return { ok: false as const, error: "Lien d'invitation introuvable." };
+      }
+      if (link.revokedAt) {
+        return { ok: false as const, error: "Ce lien d'invitation a été révoqué." };
+      }
+      if (link.expiresAt.getTime() < Date.now()) {
+        return { ok: false as const, error: "Ce lien d'invitation a expiré." };
+      }
+      if (link.maxUses !== null && link.useCount >= link.maxUses) {
+        return {
+          ok: false as const,
+          error: "Nombre maximal d'utilisations atteint pour ce lien.",
+        };
+      }
+
+      const grantedRole = mapDomainRole(link.programRole ?? "contributeur");
+      const existing = await tx.programMember.findUnique({
+        where: { programId_userId: { programId: link.programId, userId } },
+      });
+
+      // Ne jamais rétrograder un rôle existant supérieur
+      if (!existing) {
+        await tx.programMember.create({
+          data: { programId: link.programId, userId, role: grantedRole },
+        });
+      } else if (ROLE_RANK[grantedRole] < ROLE_RANK[mapDomainRole(existing.role)]) {
+        await tx.programMember.update({
+          where: { programId_userId: { programId: link.programId, userId } },
+          data: { role: grantedRole },
+        });
+      }
+
+      if (grantedRole === "referent" && link.scopedBlocIds.length > 0) {
+        const validBlocs = await tx.bloc.findMany({
+          where: { programId: link.programId, id: { in: link.scopedBlocIds } },
+          select: { id: true },
+        });
+        if (validBlocs.length > 0) {
+          await tx.blocReferent.createMany({
+            data: validBlocs.map((b) => ({ blocId: b.id, userId })),
+            skipDuplicates: true,
+          });
+        }
+      }
+
+      await tx.invitationLink.update({
+        where: { id: link.id },
+        data: { useCount: { increment: 1 } },
+      });
+
+      if (link.createdById !== userId) {
+        await tx.notification.create({
+          data: {
+            userId: link.createdById,
+            actorId: userId,
+            programId: link.programId,
+            type: "invitation_acceptee",
+            title: `Nouveau membre via lien d'invitation (${link.program.title})`,
+            linkUrl: `/editeur/${link.programId}/communaute`,
+          },
+        });
+      }
+
+      return {
+        ok: true as const,
+        programId: link.program.id,
+        programSlug: link.program.slug,
+      };
+    });
+  }
+
+  // ── Forum & Débats contextuels (2 niveaux) ────────────────────────────────
+
+  async listThreads(
+    programId: string,
+    opts: { includeInternal: boolean; targetType?: ThreadTargetType; targetId?: string },
+  ): Promise<Thread[]> {
+    const prisma = getPrisma();
+    const rows = await prisma.thread.findMany({
+      where: {
+        programId,
+        ...(opts.includeInternal ? {} : { scope: "public" }),
+        ...(opts.targetType ? { targetType: opts.targetType } : {}),
+        ...(opts.targetId ? { targetId: opts.targetId } : {}),
+      },
+      orderBy: [{ pinned: "desc" }, { updatedAt: "desc" }],
+      include: { _count: { select: { comments: true } } },
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      programId: r.programId,
+      authorId: r.authorId,
+      title: r.title,
+      body: r.body,
+      targetType: r.targetType as ThreadTargetType | null,
+      targetId: r.targetId,
+      scope: r.scope as ThreadScope,
+      status: r.status as ThreadStatus,
+      pinned: r.pinned,
+      resolvedById: r.resolvedById,
+      resolvedAt: r.resolvedAt ? r.resolvedAt.toISOString() : null,
+      convertedPropositionId: r.convertedPropositionId,
+      commentCount: r._count.comments,
+      createdAt: r.createdAt.toISOString(),
+      updatedAt: r.updatedAt.toISOString(),
+    }));
+  }
+
+  async countThreadsByTarget(
+    programId: string,
+    includeInternal: boolean,
+  ): Promise<Record<string, number>> {
+    const prisma = getPrisma();
+    const groups = await prisma.thread.groupBy({
+      by: ["targetId"],
+      where: {
+        programId,
+        targetId: { not: null },
+        ...(includeInternal ? {} : { scope: "public" }),
+      },
+      _count: { _all: true },
+    });
+    const out: Record<string, number> = {};
+    for (const g of groups) {
+      if (g.targetId) out[g.targetId] = g._count._all;
+    }
+    return out;
+  }
+
+  async getThread(id: string): Promise<Thread | null> {
+    const prisma = getPrisma();
+    const r = await prisma.thread.findUnique({
+      where: { id },
+      include: { _count: { select: { comments: true } } },
+    });
+    if (!r) return null;
+    return {
+      id: r.id,
+      programId: r.programId,
+      authorId: r.authorId,
+      title: r.title,
+      body: r.body,
+      targetType: r.targetType as ThreadTargetType | null,
+      targetId: r.targetId,
+      scope: r.scope as ThreadScope,
+      status: r.status as ThreadStatus,
+      pinned: r.pinned,
+      resolvedById: r.resolvedById,
+      resolvedAt: r.resolvedAt ? r.resolvedAt.toISOString() : null,
+      convertedPropositionId: r.convertedPropositionId,
+      commentCount: r._count.comments,
+      createdAt: r.createdAt.toISOString(),
+      updatedAt: r.updatedAt.toISOString(),
+    };
+  }
+
+  async createThread(input: {
+    programId: string;
+    authorId: string;
+    title: string;
+    body: string;
+    scope: ThreadScope;
+    targetType?: ThreadTargetType | null;
+    targetId?: string | null;
+  }): Promise<Thread> {
+    const prisma = getPrisma();
+    const hasTarget = Boolean(input.targetType && input.targetId);
+    const r = await prisma.thread.create({
+      data: {
+        programId: input.programId,
+        authorId: input.authorId,
+        title: input.title,
+        body: input.body,
+        scope: input.scope,
+        targetType: hasTarget ? input.targetType! : null,
+        targetId: hasTarget ? input.targetId! : null,
+      },
+    });
+    return {
+      id: r.id,
+      programId: r.programId,
+      authorId: r.authorId,
+      title: r.title,
+      body: r.body,
+      targetType: r.targetType as ThreadTargetType | null,
+      targetId: r.targetId,
+      scope: r.scope as ThreadScope,
+      status: r.status as ThreadStatus,
+      pinned: r.pinned,
+      resolvedById: r.resolvedById,
+      resolvedAt: r.resolvedAt ? r.resolvedAt.toISOString() : null,
+      convertedPropositionId: r.convertedPropositionId,
+      commentCount: 0,
+      createdAt: r.createdAt.toISOString(),
+      updatedAt: r.updatedAt.toISOString(),
+    };
+  }
+
+  async updateThread(
+    id: string,
+    patch: {
+      status?: ThreadStatus;
+      pinned?: boolean;
+      resolvedById?: string | null;
+      convertedPropositionId?: string | null;
+    },
+  ): Promise<void> {
+    const prisma = getPrisma();
+    await prisma.thread.update({
+      where: { id },
+      data: {
+        ...(patch.status !== undefined ? { status: patch.status } : {}),
+        ...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),
+        ...(patch.status === "resolu"
+          ? { resolvedAt: new Date(), resolvedById: patch.resolvedById ?? null }
+          : patch.status === "ouvert"
+            ? { resolvedAt: null, resolvedById: null }
+            : {}),
+        ...(patch.convertedPropositionId !== undefined
+          ? { convertedPropositionId: patch.convertedPropositionId }
+          : {}),
+      },
+    });
+  }
+
+  async listComments(threadId: string): Promise<ThreadComment[]> {
+    const prisma = getPrisma();
+    const rows = await prisma.comment.findMany({
+      where: { threadId },
+      orderBy: { createdAt: "asc" },
+    });
+    return rows.map((c) => ({
+      id: c.id,
+      threadId: c.threadId,
+      authorId: c.authorId,
+      parentId: c.parentId,
+      body: c.body,
+      isModerated: c.isModerated,
+      createdAt: c.createdAt.toISOString(),
+      updatedAt: c.updatedAt.toISOString(),
+    }));
+  }
+
+  async createComment(input: {
+    threadId: string;
+    authorId: string;
+    parentId?: string | null;
+    body: string;
+  }): Promise<ThreadComment> {
+    const prisma = getPrisma();
+    const c = await prisma.$transaction(async (tx) => {
+      const created = await tx.comment.create({
+        data: {
+          threadId: input.threadId,
+          authorId: input.authorId,
+          parentId: input.parentId ?? null,
+          body: input.body,
+        },
+      });
+      await tx.thread.update({
+        where: { id: input.threadId },
+        data: { updatedAt: new Date() },
+      });
+      return created;
+    });
+    return {
+      id: c.id,
+      threadId: c.threadId,
+      authorId: c.authorId,
+      parentId: c.parentId,
+      body: c.body,
+      isModerated: c.isModerated,
+      createdAt: c.createdAt.toISOString(),
+      updatedAt: c.updatedAt.toISOString(),
+    };
+  }
+
+  async moderateComment(commentId: string, isModerated: boolean): Promise<void> {
+    const prisma = getPrisma();
+    await prisma.comment.update({
+      where: { id: commentId },
+      data: { isModerated },
+    });
+  }
+
+  // ── Notifications in-app ──────────────────────────────────────────────────
+
+  async createNotification(input: {
+    userId: string;
+    actorId?: string | null;
+    programId?: string | null;
+    type: NotificationType;
+    title: string;
+    body?: string | null;
+    linkUrl?: string | null;
+  }): Promise<void> {
+    const prisma = getPrisma();
+    await prisma.notification.create({
+      data: {
+        userId: input.userId,
+        actorId: input.actorId ?? null,
+        programId: input.programId ?? null,
+        type: input.type,
+        title: input.title,
+        body: input.body ?? null,
+        linkUrl: input.linkUrl ?? null,
+      },
+    });
+  }
+
+  async listNotifications(
+    userId: string,
+    limit = 40,
+  ): Promise<NotificationItem[]> {
+    const prisma = getPrisma();
+    const rows = await prisma.notification.findMany({
+      where: { userId },
+      orderBy: { createdAt: "desc" },
+      take: limit,
+    });
+    return rows.map((n) => ({
+      id: n.id,
+      userId: n.userId,
+      actorId: n.actorId,
+      programId: n.programId,
+      type: n.type as NotificationType,
+      title: n.title,
+      body: n.body,
+      linkUrl: n.linkUrl,
+      readAt: n.readAt ? n.readAt.toISOString() : null,
+      createdAt: n.createdAt.toISOString(),
+    }));
+  }
+
+  async countUnreadNotifications(userId: string): Promise<number> {
+    const prisma = getPrisma();
+    return prisma.notification.count({
+      where: { userId, readAt: null },
+    });
+  }
+
+  async markNotificationRead(
+    notificationId: string,
+    userId: string,
+  ): Promise<void> {
+    const prisma = getPrisma();
+    await prisma.notification.updateMany({
+      where: { id: notificationId, userId, readAt: null },
+      data: { readAt: new Date() },
+    });
+  }
+
+  async markAllNotificationsRead(userId: string): Promise<void> {
+    const prisma = getPrisma();
+    await prisma.notification.updateMany({
+      where: { userId, readAt: null },
+      data: { readAt: new Date() },
     });
   }
 }

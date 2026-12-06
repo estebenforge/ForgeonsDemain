@@ -60,7 +60,12 @@ export function ProposerForm({
   measures: MeasureLite[];
   intentions: IntentionLite[];
   chapters: ChapterLite[];
-  initial: { kind: PropositionKind; measureId?: string; intentionId?: string };
+  initial: {
+    kind: PropositionKind;
+    measureId?: string;
+    intentionId?: string;
+    fromThreadId?: string;
+  };
 }) {
   const [kind, setKind] = useState<PropositionKind>(initial.kind);
   const [intentionId, setIntentionId] = useState(initial.intentionId ?? intentions[0]?.id ?? "");
@@ -142,6 +147,7 @@ export function ProposerForm({
       targetLabel,
       avant,
       apres,
+      sourceThreadId: initial.fromThreadId,
       payload,
     });
     // createPropositionAction redirige vers le détail ; en cas d'échec on réactive.

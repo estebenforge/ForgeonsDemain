@@ -1,4 +1,4 @@
-import type { Role } from "@/types";
+import type { MeasureStatus, Role } from "@/types";
 
 // Logique de permissions communauté — sans dépendance serveur.
 // Utilisable côté client ET côté serveur.
@@ -6,24 +6,41 @@ import type { Role } from "@/types";
 export const ROLE_RANK: Record<Role, number> = {
   proprietaire: 0,
   collaborateur: 1,
-  moderateur: 2,
-  contributeur: 3,
-  auditeur: 4,
+  referent: 2,
+  moderateur: 3,
+  contributeur: 4,
+  auditeur: 5,
 };
 
 export const ROLE_LABELS: Record<Role, string> = {
   proprietaire: "Propriétaire",
   collaborateur: "Collaborateur",
+  referent: "Référent de bloc",
   moderateur: "Modérateur",
   contributeur: "Contributeur",
   auditeur: "Auditeur",
 };
 
+export const MEASURE_STATUS_LABELS: Record<MeasureStatus, string> = {
+  idee: "Idée",
+  redaction: "En rédaction",
+  a_chiffrer: "À chiffrer",
+  relecture: "En relecture",
+  validee: "Validée",
+};
+
+export const MEASURE_STATUS_ORDER: MeasureStatus[] = [
+  "idee",
+  "redaction",
+  "a_chiffrer",
+  "relecture",
+  "validee",
+];
+
 /**
  * Vérifie si `myRole` peut attribuer `newRole` à un utilisateur dont le rôle
  * actuel est `targetCurrentRole` (null = pas encore membre).
- * Règle stricte : un non-propriétaire ne peut jamais modifier un pair ou un supérieur
- * (empêche un modérateur de rétrograder un collaborateur puis de le retirer).
+ * Règle stricte : un non-propriétaire ne peut jamais modifier un pair ou un supérieur.
  */
 export function canAssignRole(
   myRole: Role,
@@ -53,10 +70,35 @@ export function canRemoveMember(myRole: Role, targetRole: Role): boolean {
 
 /** Rôles qu'un acteur peut attribuer à d'autres. */
 export function assignableRoles(myRole: Role): Role[] {
-  if (myRole === "proprietaire")
-    return ["proprietaire", "collaborateur", "moderateur", "contributeur"];
-  if (myRole === "collaborateur")
-    return ["collaborateur", "moderateur", "contributeur"];
-  if (myRole === "moderateur") return ["contributeur"];
+  if (myRole === "proprietaire") {
+    return ["proprietaire", "collaborateur", "referent", "moderateur", "contributeur"];
+  }
+  if (myRole === "collaborateur") {
+    return ["collaborateur", "referent", "moderateur", "contributeur"];
+  }
+  if (myRole === "moderateur") {
+    return ["contributeur"];
+  }
   return [];
+}
+
+/** Peut éditer un bloc précis (propriétaire/collaborateur global, ou référent scopé). */
+export function canEditBloc(
+  role: Role | null,
+  scopedBlocIds: readonly string[],
+  blocId: string,
+): boolean {
+  if (role === "proprietaire" || role === "collaborateur") return true;
+  if (role === "referent") return scopedBlocIds.includes(blocId);
+  return false;
+}
+
+/** Peut modérer les débats/commentaires (épingler, résoudre, verrouiller, masquer). */
+export function canModerateThreads(role: Role | null): boolean {
+  return (
+    role === "proprietaire" ||
+    role === "collaborateur" ||
+    role === "referent" ||
+    role === "moderateur"
+  );
 }
