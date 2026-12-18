@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { nextVersion } from "@/lib/diff";
+import { nextVersion, normalizeVersion } from "@/lib/diff";
 import { commitVersionAction } from "@/app/(app)/editeur/[programId]/actions";
 
 const PRESETS = [
@@ -27,13 +27,15 @@ export function VersionCommitPanel({
   const [customInput, setCustomInput] = useState("");
   const [useCustom, setUseCustom] = useState(false);
   const [message, setMessage] = useState("");
+  const [publishNow, setPublishNow] = useState(true);
   const [committing, startCommit] = useTransition();
   const [done, setDone] = useState(false);
 
+  const normalizedCurrent = normalizeVersion(currentVersion);
   const effectiveIncrement = useCustom
     ? parseFloat(customInput.replace(",", ".")) || 0.01
     : increment;
-  const nextVer = nextVersion(currentVersion, effectiveIncrement);
+  const nextVer = nextVersion(normalizedCurrent, effectiveIncrement);
 
   function commit() {
     startCommit(async () => {
@@ -42,6 +44,7 @@ export function VersionCommitPanel({
         slug,
         increment: effectiveIncrement,
         message: message.trim() || undefined,
+        publish: publishNow,
       });
       if (res.ok) {
         setDone(true);
@@ -68,7 +71,7 @@ export function VersionCommitPanel({
 
       <div className="flex items-center gap-2 text-sm">
         <span className="text-encre-muted">Version actuelle :</span>
-        <span className="font-mono font-semibold">v{currentVersion}</span>
+        <span className="font-mono font-semibold">v{normalizedCurrent}</span>
         <span className="text-encre-ghost">→</span>
         <span className="font-mono font-semibold text-verifie">v{nextVer}</span>
       </div>
@@ -124,6 +127,22 @@ export function VersionCommitPanel({
           onChange={(e) => setMessage(e.target.value)}
         />
       </div>
+
+      <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-trait bg-creme-100/60 p-3 text-xs text-encre-soft">
+        <input
+          type="checkbox"
+          className="mt-0.5"
+          checked={publishNow}
+          onChange={(e) => setPublishNow(e.target.checked)}
+        />
+        <span>
+          <b className="text-encre">Publier cette version comme référence officielle</b>
+          <span className="mt-0.5 block text-encre-muted">
+            Le public verra cette version figée même pendant vos prochaines modifications de
+            brouillon dans l&apos;éditeur.
+          </span>
+        </span>
+      </label>
 
       <div className="flex items-center justify-between gap-2">
         <a

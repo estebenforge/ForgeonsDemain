@@ -6,6 +6,7 @@ const PAGES = [
   { seg: "propositions", label: "Propositions" },
   { seg: "budget", label: "Budget" },
   { seg: "empreinte", label: "Empreinte écolo" },
+  { seg: "attestations", label: "Attestations" },
   { seg: "top-mesures", label: "Top mesures" },
   { seg: "premiers-jours", label: "Premiers jours" },
 ];

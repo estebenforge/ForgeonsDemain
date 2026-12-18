@@ -103,3 +103,57 @@ export async function forkSubtreeAction(input: {
   if (target) revalidatePath(`/programme/${target.slug}`);
   redirect(`/editeur/${input.targetProgramId}`);
 }
+
+/** Étoile / retire une étoile sur un programme ou une mesure (persistant en base). */
+export async function toggleStarAction(input: {
+  slug: string;
+  targetType: "program" | "measure";
+  targetId: string;
+}): Promise<{ ok: true; starred: boolean; count: number } | { ok: false; error: string }> {
+  const uid = await currentUserId();
+  if (!uid) return { ok: false, error: "Connectez-vous pour étoiler." };
+
+  const store = getStore();
+  const program = await store.getProgramBySlug(input.slug);
+  if (!program) return { ok: false, error: "Programme introuvable." };
+
+  const access = await canReadProgram(program);
+  if (!access.allowed) return { ok: false, error: "Accès refusé." };
+
+  if (input.targetType === "program" && input.targetId !== program.id) {
+    return { ok: false, error: "Cible incohérente." };
+  }
+  if (input.targetType === "measure") {
+    const exists = findNode(program.blocs, input.targetId);
+    if (!exists || exists.kind !== "measure") {
+      return { ok: false, error: "Mesure introuvable." };
+    }
+  }
+
+  const res = await store.toggleStar(uid, input.targetType, input.targetId);
+  revalidatePath(`/programme/${program.slug}`);
+  revalidatePath(`/programme/${program.slug}/top-mesures`);
+  revalidatePath("/decouvrir");
+  return { ok: true, starred: res.starred, count: res.count };
+}
+
+/** Fork complet d'un programme entier (clone privé indépendant + crédit + compteur). */
+export async function forkProgramAction(input: {
+  sourceSlug: string;
+  title?: string;
+}): Promise<{ ok: false; error: string } | never> {
+  const uid = await currentUserId();
+  if (!uid) redirect(`/connexion?next=/programme/${encodeURIComponent(input.sourceSlug)}`);
+
+  const store = getStore();
+  const source = await store.getProgramBySlug(input.sourceSlug);
+  if (!source) return { ok: false, error: "Programme source introuvable." };
+
+  const access = await canReadProgram(source);
+  if (!access.allowed) return { ok: false, error: "Impossible de forker un programme privé." };
+
+  const forked = await store.forkProgram(source.id, uid, input.title);
+  revalidatePath(`/programme/${source.slug}`);
+  revalidatePath("/decouvrir");
+  redirect(`/editeur/${forked.id}`);
+}

@@ -506,10 +506,13 @@ export function Editor({
           {found?.kind === "programme" && (
             <ProgramSettingsEditor
               key={prog.id}
+              programId={prog.id}
               title={prog.title}
               resume={prog.resume}
               visibility={visibility}
               slug={prog.slug}
+              hasActivePreviewToken={prog.hasActivePreviewToken}
+              previewTokenExpiresAt={prog.previewTokenExpiresAt}
               saving={saving}
               onSave={(patch) => saveProgram(patch)}
             />

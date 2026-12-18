@@ -65,36 +65,59 @@ export async function requireBlocEditor(
   throw new Error("Accès refusé : vous n'avez pas les droits d'édition sur ce bloc.");
 }
 
-/** Vérifie si l'utilisateur courant a le droit de lire un programme (public OU membre). */
-export async function canReadProgram(program: Program): Promise<{
+/** Vérifie si l'utilisateur courant a le droit de lire un programme (public, membre, OU jeton embargo valide). */
+export async function canReadProgram(
+  program: Program,
+  previewToken?: string | null,
+): Promise<{
   allowed: boolean;
   role: Role | null;
   userId: string | null;
+  isPreviewMode: boolean;
 }> {
   const userId = await currentUserId();
   const role = userId ? await getStore().getRole(program.id, userId) : null;
   if (program.visibility === "public") {
-    return { allowed: true, role, userId };
+    return { allowed: true, role, userId, isPreviewMode: false };
   }
-  const allowed = role !== null || (userId !== null && program.ownerId === userId);
-  return { allowed, role, userId };
+  const isMember = role !== null || (userId !== null && program.ownerId === userId);
+  if (isMember) {
+    return { allowed: true, role, userId, isPreviewMode: false };
+  }
+  if (previewToken && previewToken.trim().length >= 16) {
+    const valid = await getStore().verifyPreviewToken(program.id, previewToken);
+    if (valid) {
+      return { allowed: true, role: null, userId, isPreviewMode: true };
+    }
+  }
+  return { allowed: false, role: null, userId, isPreviewMode: false };
 }
 
 /**
- * Charge un programme par slug et applique le contrôle de visibilité privé/public.
+ * Charge un programme par slug et applique le contrôle de visibilité privé/public
+ * (ou lien de prévisualisation sous embargo `?preview=...`).
  * Retourne `notFound()` (jamais `403`) si absent ou privé non autorisé,
  * afin de ne jamais révéler l'existence d'un brouillon privé.
  */
-export async function requireProgramReadBySlug(slug: string): Promise<{
+export async function requireProgramReadBySlug(
+  slug: string,
+  previewToken?: string | null,
+): Promise<{
   program: Program;
   role: Role | null;
   userId: string | null;
+  isPreviewMode: boolean;
 }> {
   const program = await getStore().getProgramBySlug(slug);
   if (!program) notFound();
-  const access = await canReadProgram(program);
+  const access = await canReadProgram(program, previewToken);
   if (!access.allowed) notFound();
-  return { program, role: access.role, userId: access.userId };
+  return {
+    program,
+    role: access.role,
+    userId: access.userId,
+    isPreviewMode: access.isPreviewMode,
+  };
 }
 
 /** Exige un rôle d'édition sur le programme, sinon lève. */

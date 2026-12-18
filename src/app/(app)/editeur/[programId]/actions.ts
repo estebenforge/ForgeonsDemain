@@ -350,7 +350,8 @@ export async function commitVersionAction(input: {
   slug: string;
   increment: number;
   message?: string;
-}): Promise<{ ok: true }> {
+  publish?: boolean;
+}): Promise<{ ok: true; versionId?: string }> {
   const parsed = versionCommitSchema.parse(input);
   await requireEditor(parsed.programId);
   const store = getStore();
@@ -359,10 +360,12 @@ export async function commitVersionAction(input: {
 
   const newVersion = nextVersion(prog.version, parsed.increment);
   const userId = (await currentUserId()) ?? prog.ownerId;
+  const versionId = randomUUID();
   const snapshot: ProgramVersion = {
-    id: randomUUID(),
+    id: versionId,
     programId: prog.id,
     version: newVersion,
+    isPublished: Boolean(input.publish),
     blocs: prog.blocs,
     avantPropos: prog.avantPropos,
     macroBudget: prog.macroBudget,
@@ -373,5 +376,70 @@ export async function commitVersionAction(input: {
   await store.commitVersion(snapshot);
   revalidateProgram(prog.slug);
   revalidatePath(`/programme/${prog.slug}/versions`);
+  return { ok: true, versionId };
+}
+
+export async function publishVersionAction(input: {
+  programId: string;
+  slug: string;
+  versionId: string;
+  makePublic?: boolean;
+}): Promise<{ ok: true }> {
+  if (input.makePublic) {
+    await requireOwner(input.programId);
+  } else {
+    await requireEditor(input.programId);
+  }
+  const store = getStore();
+  const prog = await store.getProgramById(input.programId);
+  await store.publishVersion(input.programId, input.versionId, Boolean(input.makePublic));
+  revalidateProgram(prog?.slug ?? input.slug);
+  revalidatePath(`/programme/${prog?.slug ?? input.slug}/versions`);
+  revalidatePath("/decouvrir");
+  return { ok: true };
+}
+
+export async function generatePreviewTokenAction(input: {
+  programId: string;
+  slug: string;
+  ttlHours?: number;
+}): Promise<{ ok: true; token: string; expiresAt: string; path: string }> {
+  await requireEditor(input.programId);
+  const store = getStore();
+  const prog = await store.getProgramById(input.programId);
+  const slug = prog?.slug ?? input.slug;
+  const { token, expiresAt } = await store.generatePreviewToken(
+    input.programId,
+    input.ttlHours ?? 72,
+  );
+  revalidatePath(`/editeur/${input.programId}`);
+  return {
+    ok: true,
+    token,
+    expiresAt,
+    path: `/programme/${slug}?preview=${encodeURIComponent(token)}`,
+  };
+}
+
+export async function revokePreviewTokenAction(input: {
+  programId: string;
+}): Promise<{ ok: true }> {
+  await requireEditor(input.programId);
+  await getStore().revokePreviewToken(input.programId);
+  revalidatePath(`/editeur/${input.programId}`);
+  return { ok: true };
+}
+
+export async function savePremiersJoursAction(input: {
+  programId: string;
+  slug: string;
+  items: { measureId: string; phase: "jour-1" | "semaine-1" | "cent-jours"; vehicule: string }[];
+}): Promise<{ ok: true }> {
+  await requireEditor(input.programId);
+  const store = getStore();
+  const prog = await store.getProgramById(input.programId);
+  await store.savePremiersJours(input.programId, input.items);
+  revalidateProgram(prog?.slug ?? input.slug);
+  revalidatePath(`/programme/${prog?.slug ?? input.slug}/premiers-jours`);
   return { ok: true };
 }

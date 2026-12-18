@@ -1,6 +1,10 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
 import type {
+  AttestationAspect,
+  AttestationRecord,
+  AttestationStance,
+  AttestationTargetType,
   Badge,
   Bloc,
   Chapter,
@@ -47,6 +51,12 @@ import type {
   VoteValue,
 } from "@/types";
 import { ROLE_RANK } from "@/lib/permissions";
+import { cloneBloc } from "@/lib/fork";
+import {
+  createRawPreviewToken,
+  hashPreviewToken,
+  verifyPreviewTokenHash,
+} from "@/lib/preview-token";
 import {
   BUDGET_VERT_AXES,
   fromDbBudgetUnit,
@@ -273,6 +283,7 @@ function mapPremiersJours(
       }
     }
     phases[phase].push({
+      ...(e.measureId ? { measureId: e.measureId } : {}),
       label,
       vehicule: e.vehicule,
       blocLabel,
@@ -364,6 +375,17 @@ function mapProgram(row: ProgramWithTree): Program {
     ...(row.organizationId ? { organizationId: row.organizationId } : {}),
     visibility: row.visibility as Visibility,
     version: normalizeVersionLabel(row.versionLabel),
+    ...(row.publishedVersionId ? { publishedVersionId: row.publishedVersionId } : {}),
+    ...(row.publishedAt ? { publishedAt: row.publishedAt.toISOString() } : {}),
+    ...(row.previewTokenHash &&
+    (!row.previewTokenExpiresAt || row.previewTokenExpiresAt.getTime() > Date.now())
+      ? {
+          hasActivePreviewToken: true,
+          ...(row.previewTokenExpiresAt
+            ? { previewTokenExpiresAt: row.previewTokenExpiresAt.toISOString() }
+            : {}),
+        }
+      : {}),
     governance: {
       voteMode: row.voteMode as "COUNT" | "PERCENT",
       voteThresholdCount: row.voteThresholdCount,
@@ -1476,6 +1498,7 @@ export class PrismaStore implements DataStore {
           programId: version.programId,
           versionNumber: nextNum,
           label,
+          isPublished: Boolean(version.isPublished),
           commitMessage: version.message ?? null,
           createdById: version.createdBy,
           snapshot: toJsonInput({
@@ -1487,7 +1510,12 @@ export class PrismaStore implements DataStore {
       });
       await tx.program.update({
         where: { id: version.programId },
-        data: { versionLabel: label },
+        data: {
+          versionLabel: label,
+          ...(version.isPublished
+            ? { publishedVersionId: version.id, publishedAt: new Date() }
+            : {}),
+        },
       });
     });
   }
@@ -1508,6 +1536,7 @@ export class PrismaStore implements DataStore {
         id: r.id,
         programId: r.programId,
         version: normalizeVersionLabel(r.label),
+        isPublished: r.isPublished,
         message: r.commitMessage ?? "",
         createdBy: r.createdById,
         createdAt: r.createdAt.toISOString(),
@@ -1531,6 +1560,7 @@ export class PrismaStore implements DataStore {
       id: r.id,
       programId: r.programId,
       version: normalizeVersionLabel(r.label),
+      isPublished: r.isPublished,
       message: r.commitMessage ?? "",
       createdBy: r.createdById,
       createdAt: r.createdAt.toISOString(),
@@ -2449,6 +2479,376 @@ export class PrismaStore implements DataStore {
         sourceMeasure: {
           intention: { chapter: { bloc: { programId } } },
         },
+      },
+    });
+  }
+
+  // ── Publication, Embargo, Étoiles, Forks, Premiers jours & Attestations (Sprint 4) ──
+
+  async publishVersion(
+    programId: string,
+    versionId: string,
+    makePublic = false,
+  ): Promise<void> {
+    const prisma = getPrisma();
+    const ver = await prisma.programVersion.findFirst({
+      where: { id: versionId, programId },
+      select: { id: true },
+    });
+    if (!ver) throw new Error("Version introuvable sur ce programme.");
+    await prisma.$transaction(async (tx) => {
+      await tx.programVersion.update({
+        where: { id: versionId },
+        data: { isPublished: true },
+      });
+      await tx.program.update({
+        where: { id: programId },
+        data: {
+          publishedVersionId: versionId,
+          publishedAt: new Date(),
+          ...(makePublic ? { visibility: "public" } : {}),
+        },
+      });
+    });
+  }
+
+  async generatePreviewToken(
+    programId: string,
+    ttlHours = 72,
+  ): Promise<{ token: string; expiresAt: string }> {
+    const prisma = getPrisma();
+    const token = createRawPreviewToken();
+    const hash = hashPreviewToken(token);
+    const clampedHours = Math.max(1, Math.min(24 * 30, Math.round(ttlHours)));
+    const expiresAt = new Date(Date.now() + clampedHours * 3600 * 1000);
+    await prisma.program.update({
+      where: { id: programId },
+      data: {
+        previewTokenHash: hash,
+        previewTokenExpiresAt: expiresAt,
+      },
+    });
+    return { token, expiresAt: expiresAt.toISOString() };
+  }
+
+  async revokePreviewToken(programId: string): Promise<void> {
+    const prisma = getPrisma();
+    await prisma.program.update({
+      where: { id: programId },
+      data: {
+        previewTokenHash: null,
+        previewTokenExpiresAt: null,
+      },
+    });
+  }
+
+  async verifyPreviewToken(programId: string, rawToken: string): Promise<boolean> {
+    const prisma = getPrisma();
+    const row = await prisma.program.findUnique({
+      where: { id: programId },
+      select: { previewTokenHash: true, previewTokenExpiresAt: true },
+    });
+    if (!row) return false;
+    return verifyPreviewTokenHash(rawToken, row.previewTokenHash, row.previewTokenExpiresAt);
+  }
+
+  async toggleStar(
+    userId: string,
+    targetType: "program" | "measure",
+    targetId: string,
+  ): Promise<{ starred: boolean; count: number }> {
+    const prisma = getPrisma();
+    return prisma.$transaction(async (tx) => {
+      const existing = await tx.star.findUnique({
+        where: {
+          userId_targetType_targetId: { userId, targetType, targetId },
+        },
+      });
+
+      let starred: boolean;
+      if (existing) {
+        await tx.star.delete({ where: { id: existing.id } });
+        starred = false;
+      } else {
+        await tx.star.create({
+          data: { userId, targetType, targetId },
+        });
+        starred = true;
+      }
+
+      const delta = starred ? 1 : -1;
+      if (targetType === "program") {
+        const cur = await tx.program.findUnique({
+          where: { id: targetId },
+          select: { starsCount: true },
+        });
+        const nextCount = Math.max(0, (cur?.starsCount ?? 0) + delta);
+        await tx.program.update({
+          where: { id: targetId },
+          data: { starsCount: nextCount },
+        });
+        return { starred, count: nextCount };
+      } else {
+        const cur = await tx.measure.findUnique({
+          where: { id: targetId },
+          select: { starsCount: true },
+        });
+        const nextCount = Math.max(0, (cur?.starsCount ?? 0) + delta);
+        await tx.measure.update({
+          where: { id: targetId },
+          data: { starsCount: nextCount },
+        });
+        return { starred, count: nextCount };
+      }
+    });
+  }
+
+  async listUserStarredIds(
+    userId: string,
+    targetType: "program" | "measure",
+    targetIds: string[],
+  ): Promise<string[]> {
+    if (targetIds.length === 0) return [];
+    const prisma = getPrisma();
+    const rows = await prisma.star.findMany({
+      where: {
+        userId,
+        targetType,
+        targetId: { in: targetIds },
+      },
+      select: { targetId: true },
+    });
+    return rows.map((r) => r.targetId);
+  }
+
+  async forkProgram(
+    sourceProgramId: string,
+    newOwnerId: string,
+    newTitle?: string,
+  ): Promise<Program> {
+    const source = await this.getProgramById(sourceProgramId);
+    if (!source) throw new Error("Programme source introuvable.");
+
+    const suffix = randomBytes(3).toString("hex");
+    const newId = `prog-${randomUUID().slice(0, 12)}`;
+    const baseSlug = source.slug.replace(/[^a-z0-9-]/gi, "-").slice(0, 48);
+    const newSlug = `${baseSlug}-fork-${suffix}`;
+    const srcMeta = { slug: source.slug, programTitle: source.title };
+    const clonedBlocs = source.blocs.map((b) => cloneBloc(b, srcMeta));
+
+    const forked: Program = {
+      id: newId,
+      slug: newSlug,
+      title: newTitle?.trim() || `${source.title} (fork)`,
+      ownerId: newOwnerId,
+      visibility: "prive",
+      version: "0.1",
+      avantPropos: source.avantPropos,
+      resume: source.resume,
+      stars: 0,
+      forks: 0,
+      forkedFrom: source.id,
+      blocs: clonedBlocs,
+      ...(source.macroBudget ? { macroBudget: source.macroBudget } : {}),
+    };
+
+    await this.createProgram(forked, newOwnerId);
+    const prisma = getPrisma();
+    await prisma.program.update({
+      where: { id: source.id },
+      data: { forksCount: { increment: 1 } },
+    });
+    return forked;
+  }
+
+  async savePremiersJours(
+    programId: string,
+    items: { measureId: string; phase: DomainPJPhase; vehicule: string }[],
+  ): Promise<void> {
+    const prisma = getPrisma();
+    // Vérifie que tous les measureIds appartiennent bien à ce programme
+    const ids = Array.from(new Set(items.map((i) => i.measureId)));
+    const validMeasures =
+      ids.length > 0
+        ? await prisma.measure.findMany({
+            where: {
+              id: { in: ids },
+              intention: { chapter: { bloc: { programId } } },
+            },
+            select: { id: true },
+          })
+        : [];
+    const validSet = new Set(validMeasures.map((m) => m.id));
+
+    await prisma.$transaction(async (tx) => {
+      await tx.premiersJoursEntry.deleteMany({ where: { programId } });
+      let order = 0;
+      for (const item of items) {
+        if (!validSet.has(item.measureId)) continue;
+        await tx.premiersJoursEntry.create({
+          data: {
+            programId,
+            measureId: item.measureId,
+            phase: toDbPJPhase(item.phase),
+            vehicule: item.vehicule.trim() || "Décret",
+            order: order++,
+          },
+        });
+      }
+    });
+  }
+
+  async listAttestations(
+    programId: string,
+    opts?: { targetType?: AttestationTargetType; targetId?: string },
+  ): Promise<AttestationRecord[]> {
+    const prisma = getPrisma();
+    const rows = await prisma.attestation.findMany({
+      where: {
+        programId,
+        ...(opts?.targetType ? { targetType: opts.targetType } : {}),
+        ...(opts?.targetId ? { targetId: opts.targetId } : {}),
+      },
+      include: {
+        auditor: { select: { name: true, badge: true, verified: true } },
+        programVersion: { select: { label: true } },
+      },
+      orderBy: { updatedAt: "desc" },
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      programId: r.programId,
+      programVersionId: r.programVersionId,
+      versionLabel: normalizeVersionLabel(r.programVersion.label),
+      auditorId: r.auditorId,
+      auditorName: r.auditor.name,
+      auditorBadge: r.auditor.badge as Badge,
+      auditorVerified: r.auditor.verified,
+      targetType: r.targetType as AttestationTargetType,
+      targetId: r.targetId,
+      aspect: r.aspect as AttestationAspect,
+      stance: r.stance as AttestationStance,
+      methodologyVersion: r.methodologyVersion,
+      rationale: r.rationale,
+      sources: Array.isArray(r.sources) ? (asJson<Source[]>(r.sources) ?? []) : [],
+      createdAt: r.createdAt.toISOString(),
+      updatedAt: r.updatedAt.toISOString(),
+    }));
+  }
+
+  async upsertAttestation(input: {
+    programId: string;
+    programVersionId?: string;
+    auditorId: string;
+    targetType: AttestationTargetType;
+    targetId: string;
+    aspect: AttestationAspect;
+    stance: AttestationStance;
+    rationale: string;
+    sources?: Source[];
+  }): Promise<AttestationRecord> {
+    const prisma = getPrisma();
+    let versionId = input.programVersionId;
+
+    if (!versionId) {
+      const prog = await prisma.program.findUnique({
+        where: { id: input.programId },
+        select: {
+          publishedVersionId: true,
+          versionLabel: true,
+          ownerId: true,
+          versions: {
+            orderBy: { versionNumber: "desc" },
+            take: 1,
+            select: { id: true },
+          },
+        },
+      });
+      if (!prog) throw new Error("Programme introuvable.");
+      versionId = prog.publishedVersionId ?? prog.versions[0]?.id;
+      if (!versionId) {
+        const full = await this.getProgramById(input.programId);
+        const snapId = randomUUID();
+        await this.commitVersion({
+          id: snapId,
+          programId: input.programId,
+          version: full?.version ?? "0.1",
+          blocs: full?.blocs ?? [],
+          avantPropos: full?.avantPropos ?? "",
+          macroBudget: full?.macroBudget,
+          message: "Snapshot automatique (attestation d'audit)",
+          createdBy: prog.ownerId,
+          createdAt: new Date().toISOString(),
+        });
+        versionId = snapId;
+      }
+    }
+
+    const row = await prisma.attestation.upsert({
+      where: {
+        auditorId_programVersionId_targetType_targetId_aspect: {
+          auditorId: input.auditorId,
+          programVersionId: versionId,
+          targetType: input.targetType,
+          targetId: input.targetId,
+          aspect: input.aspect,
+        },
+      },
+      create: {
+        programId: input.programId,
+        programVersionId: versionId,
+        auditorId: input.auditorId,
+        targetType: input.targetType,
+        targetId: input.targetId,
+        aspect: input.aspect,
+        stance: input.stance,
+        methodologyVersion: "v2",
+        rationale: input.rationale,
+        sources: toJsonInput(input.sources ?? []),
+      },
+      update: {
+        stance: input.stance,
+        rationale: input.rationale,
+        sources: toJsonInput(input.sources ?? []),
+      },
+      include: {
+        auditor: { select: { name: true, badge: true, verified: true } },
+        programVersion: { select: { label: true } },
+      },
+    });
+
+    return {
+      id: row.id,
+      programId: row.programId,
+      programVersionId: row.programVersionId,
+      versionLabel: normalizeVersionLabel(row.programVersion.label),
+      auditorId: row.auditorId,
+      auditorName: row.auditor.name,
+      auditorBadge: row.auditor.badge as Badge,
+      auditorVerified: row.auditor.verified,
+      targetType: row.targetType as AttestationTargetType,
+      targetId: row.targetId,
+      aspect: row.aspect as AttestationAspect,
+      stance: row.stance as AttestationStance,
+      methodologyVersion: row.methodologyVersion,
+      rationale: row.rationale,
+      sources: Array.isArray(row.sources) ? (asJson<Source[]>(row.sources) ?? []) : [],
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  async deleteAttestation(
+    programId: string,
+    attestationId: string,
+    userId: string,
+  ): Promise<void> {
+    const prisma = getPrisma();
+    await prisma.attestation.deleteMany({
+      where: {
+        id: attestationId,
+        programId,
+        auditorId: userId,
       },
     });
   }

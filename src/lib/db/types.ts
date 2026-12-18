@@ -1,4 +1,8 @@
 import type {
+  AttestationAspect,
+  AttestationRecord,
+  AttestationStance,
+  AttestationTargetType,
   Bloc,
   Chapter,
   CitizenBudget,
@@ -16,6 +20,7 @@ import type {
   Organization,
   OrganizationMember,
   OrganizationRole,
+  PremiersJoursPhase,
   Program,
   ProgramGovernance,
   ProgramVersion,
@@ -24,6 +29,7 @@ import type {
   PropositionVote,
   Role,
   Simulation,
+  Source,
   Thread,
   ThreadComment,
   ThreadScope,
@@ -343,4 +349,60 @@ export interface DataStore {
     note?: string;
   }): Promise<MeasureRelationItem>;
   removeMeasureRelation(programId: string, relationId: string): Promise<void>;
+
+  // ── Publication, Embargo, Étoiles, Forks, Premiers jours & Attestations (Sprint 4) ──
+  publishVersion(
+    programId: string,
+    versionId: string,
+    makePublic?: boolean,
+  ): Promise<void>;
+  generatePreviewToken(
+    programId: string,
+    ttlHours?: number,
+  ): Promise<{ token: string; expiresAt: string }>;
+  revokePreviewToken(programId: string): Promise<void>;
+  verifyPreviewToken(programId: string, rawToken: string): Promise<boolean>;
+
+  toggleStar(
+    userId: string,
+    targetType: "program" | "measure",
+    targetId: string,
+  ): Promise<{ starred: boolean; count: number }>;
+  listUserStarredIds(
+    userId: string,
+    targetType: "program" | "measure",
+    targetIds: string[],
+  ): Promise<string[]>;
+
+  forkProgram(
+    sourceProgramId: string,
+    newOwnerId: string,
+    newTitle?: string,
+  ): Promise<Program>;
+
+  savePremiersJours(
+    programId: string,
+    items: { measureId: string; phase: PremiersJoursPhase; vehicule: string }[],
+  ): Promise<void>;
+
+  listAttestations(
+    programId: string,
+    opts?: { targetType?: AttestationTargetType; targetId?: string },
+  ): Promise<AttestationRecord[]>;
+  upsertAttestation(input: {
+    programId: string;
+    programVersionId?: string;
+    auditorId: string;
+    targetType: AttestationTargetType;
+    targetId: string;
+    aspect: AttestationAspect;
+    stance: AttestationStance;
+    rationale: string;
+    sources?: Source[];
+  }): Promise<AttestationRecord>;
+  deleteAttestation(
+    programId: string,
+    attestationId: string,
+    userId: string,
+  ): Promise<void>;
 }

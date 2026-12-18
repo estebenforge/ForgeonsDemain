@@ -835,6 +835,35 @@ export class SqliteStore implements DataStore {
     throw new Error("Fonctionnalité réservée au driver PostgreSQL/Prisma.");
   }
   async removeMeasureRelation() {}
+  async publishVersion(): Promise<never> {
+    throw new Error("Fonctionnalité réservée au driver PostgreSQL/Prisma.");
+  }
+  async generatePreviewToken(): Promise<never> {
+    throw new Error("Fonctionnalité réservée au driver PostgreSQL/Prisma.");
+  }
+  async revokePreviewToken() {}
+  async verifyPreviewToken() {
+    return false;
+  }
+  async toggleStar(): Promise<never> {
+    throw new Error("Fonctionnalité réservée au driver PostgreSQL/Prisma.");
+  }
+  async listUserStarredIds() {
+    return [];
+  }
+  async forkProgram(): Promise<never> {
+    throw new Error("Fonctionnalité réservée au driver PostgreSQL/Prisma.");
+  }
+  async savePremiersJours(): Promise<never> {
+    throw new Error("Fonctionnalité réservée au driver PostgreSQL/Prisma.");
+  }
+  async listAttestations() {
+    return [];
+  }
+  async upsertAttestation(): Promise<never> {
+    throw new Error("Fonctionnalité réservée au driver PostgreSQL/Prisma.");
+  }
+  async deleteAttestation() {}
 }
 
 function mapCitizenBudget(r: Row): CitizenBudget {

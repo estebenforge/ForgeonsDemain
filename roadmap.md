@@ -36,10 +36,11 @@ Permettre à un premier parti ou collectif (15–60 personnes en commissions) de
   - Grille **Budget Vert de l'État** (6 axes mappés aux 9 limites planétaires, 5 états non compensables) croisée en **€** et en **nombre de mesures** sur `/programme/[slug]/empreinte` (fonctionne sur tous les programmes).
   - Suppression définitive de `ecoScore` et `EcoRating` (`+++/---`), quantification physique optionnelle sourcée (CO₂, sols, eau) avec taux de couverture, et simulations citoyennes v2 avec diff Budget Vert axe par axe.
 
-### Étape 4 — Publication, Vues de campagne & Ouverture publique
-- [ ] **Versioning complet** : séparation stricte brouillon éditeur vs dernière révision publiée, lien de prévisualisation privée (embargo), sélecteur diff A ↔ B, correction du bug `"vv0.7"` / `nextVersion()`.
-- [ ] **Vues dérivées & Exports** : « Premiers jours » éditable par référence `measureId` (fin du cumul codé en dur), étoiles & forks complets persistants, export **PDF imprimable** + **Markdown / JSON**, permaliens par mesure + OpenGraph.
-- [ ] **Attestations d'auditeurs v1**, pages de résilience (`error.tsx`, `not-found.tsx`, `loading.tsx`), montée **Next.js 16**, retrait de la Basic Auth pré-lancement.
+### Étape 4 — Publication, Vues de campagne & Ouverture publique ✅ (prêt pour go-live)
+- [x] **Versioning complet** : séparation stricte brouillon éditeur vs dernière révision publiée (`publishedVersionId` + `?draft=1`), lien de prévisualisation privée sous embargo (`?preview=<token>`, hash SHA-256 + expiration), sélecteur diff A ↔ B (`/versions?from=...&to=...`), normalisation version (fin du bug `"vv0.7"`).
+- [x] **Vues dérivées & Exports** : « Premiers jours » éditable par référence `measureId` avec calcul Double Chiffrage v2 en direct (fin du cumul codé en dur), étoiles & forks complets persistants, export **PDF imprimable** (`/imprimer` + `@media print`) + **Markdown / JSON** (`/api/programme/[slug]/export`), permaliens par mesure (`/mesure/[measureId]`) + OpenGraph.
+- [x] **Attestations d'auditeurs v1** (`/attestations` + fiches mesures), pages de résilience (`error.tsx`, `not-found.tsx`, `loading.tsx`).
+- [ ] **Bascule finale (au feu vert)** : montée majeure **Next.js 16** (optionnelle) et retrait de la HTTP Basic Auth pré-lancement sur Traefik.
 
 ---
 

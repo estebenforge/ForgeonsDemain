@@ -50,3 +50,17 @@ body {
     @apply border-encre bg-encre text-creme-50 hover:bg-encre-soft;
   }
 }
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

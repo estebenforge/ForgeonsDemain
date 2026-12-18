@@ -1,4 +1,8 @@
 import type {
+  AttestationAspect,
+  AttestationRecord,
+  AttestationStance,
+  AttestationTargetType,
   CitizenBudget,
   CitizenBudgetRole,
   CitizenMeasureOverride,
@@ -11,6 +15,8 @@ import type {
   Organization,
   OrganizationMember,
   OrganizationRole,
+  PremiersJoursItem,
+  PremiersJoursPhase,
   Program,
   ProgramGovernance,
   ProgramVersion,
@@ -18,6 +24,7 @@ import type {
   PropositionState,
   PropositionVote,
   Simulation,
+  Source,
   Thread,
   ThreadComment,
   ThreadScope,
@@ -27,6 +34,12 @@ import type {
   VoteValue,
 } from "@/types";
 import { ROLE_RANK } from "@/lib/permissions";
+import { cloneBloc } from "@/lib/fork";
+import {
+  createRawPreviewToken,
+  hashPreviewToken,
+  verifyPreviewTokenHash,
+} from "@/lib/preview-token";
 import type { MeasureRelationItem, MeasureRelationType } from "@/lib/chiffrage/v2/types";
 import type { DataStore, OAuthUserInput } from "./types";
 import type {
@@ -51,6 +64,9 @@ const INVITATION_LINKS: InvitationLink[] = [];
 const THREADS: Thread[] = [];
 const COMMENTS: ThreadComment[] = [];
 const NOTIFICATIONS: NotificationItem[] = [];
+const PREVIEW_TOKENS = new Map<string, { hash: string; expiresAt: string }>();
+const STARS: { userId: string; targetType: "program" | "measure"; targetId: string }[] = [];
+const ATTESTATIONS: AttestationRecord[] = [];
 import {
   addChapterTree,
   addIntentionTree,
@@ -833,5 +849,248 @@ export class MemoryStore implements DataStore {
         }
       }
     }
+  }
+
+  async publishVersion(
+    programId: string,
+    versionId: string,
+    makePublic = false,
+  ): Promise<void> {
+    const ver = PROGRAM_VERSIONS.find((v) => v.id === versionId && v.programId === programId);
+    if (!ver) throw new Error("Version introuvable.");
+    ver.isPublished = true;
+    const prog = PROGRAMS.find((p) => p.id === programId);
+    if (prog) {
+      prog.publishedVersionId = versionId;
+      prog.publishedAt = new Date().toISOString();
+      if (makePublic) prog.visibility = "public";
+    }
+  }
+
+  async generatePreviewToken(
+    programId: string,
+    ttlHours = 72,
+  ): Promise<{ token: string; expiresAt: string }> {
+    const token = createRawPreviewToken();
+    const expiresAt = new Date(Date.now() + Math.max(1, ttlHours) * 3600 * 1000).toISOString();
+    PREVIEW_TOKENS.set(programId, { hash: hashPreviewToken(token), expiresAt });
+    const prog = PROGRAMS.find((p) => p.id === programId);
+    if (prog) {
+      prog.hasActivePreviewToken = true;
+      prog.previewTokenExpiresAt = expiresAt;
+    }
+    return { token, expiresAt };
+  }
+
+  async revokePreviewToken(programId: string): Promise<void> {
+    PREVIEW_TOKENS.delete(programId);
+    const prog = PROGRAMS.find((p) => p.id === programId);
+    if (prog) {
+      prog.hasActivePreviewToken = false;
+      delete prog.previewTokenExpiresAt;
+    }
+  }
+
+  async verifyPreviewToken(programId: string, rawToken: string): Promise<boolean> {
+    const entry = PREVIEW_TOKENS.get(programId);
+    if (!entry) return false;
+    return verifyPreviewTokenHash(rawToken, entry.hash, entry.expiresAt);
+  }
+
+  async toggleStar(
+    userId: string,
+    targetType: "program" | "measure",
+    targetId: string,
+  ): Promise<{ starred: boolean; count: number }> {
+    const idx = STARS.findIndex(
+      (s) => s.userId === userId && s.targetType === targetType && s.targetId === targetId,
+    );
+    let starred: boolean;
+    if (idx >= 0) {
+      STARS.splice(idx, 1);
+      starred = false;
+    } else {
+      STARS.push({ userId, targetType, targetId });
+      starred = true;
+    }
+    const delta = starred ? 1 : -1;
+    if (targetType === "program") {
+      const p = PROGRAMS.find((x) => x.id === targetId);
+      if (p) {
+        p.stars = Math.max(0, p.stars + delta);
+        return { starred, count: p.stars };
+      }
+    } else {
+      for (const p of PROGRAMS) {
+        for (const b of p.blocs) {
+          for (const c of b.chapters) {
+            for (const it of c.intentions) {
+              const m = it.measures.find((x) => x.id === targetId);
+              if (m) {
+                m.stars = Math.max(0, m.stars + delta);
+                return { starred, count: m.stars };
+              }
+            }
+          }
+        }
+      }
+    }
+    return { starred, count: 0 };
+  }
+
+  async listUserStarredIds(
+    userId: string,
+    targetType: "program" | "measure",
+    targetIds: string[],
+  ): Promise<string[]> {
+    const set = new Set(targetIds);
+    return STARS.filter(
+      (s) => s.userId === userId && s.targetType === targetType && set.has(s.targetId),
+    ).map((s) => s.targetId);
+  }
+
+  async forkProgram(
+    sourceProgramId: string,
+    newOwnerId: string,
+    newTitle?: string,
+  ): Promise<Program> {
+    const src = PROGRAMS.find((p) => p.id === sourceProgramId);
+    if (!src) throw new Error("Programme source introuvable.");
+    const suffix = crypto.randomUUID().slice(0, 6);
+    const forked: Program = {
+      id: `prog-${crypto.randomUUID().slice(0, 10)}`,
+      slug: `${src.slug}-fork-${suffix}`,
+      title: newTitle?.trim() || `${src.title} (fork)`,
+      ownerId: newOwnerId,
+      visibility: "prive",
+      version: "0.1",
+      avantPropos: src.avantPropos,
+      resume: src.resume,
+      stars: 0,
+      forks: 0,
+      forkedFrom: src.id,
+      blocs: src.blocs.map((b) =>
+        cloneBloc(b, { slug: src.slug, programTitle: src.title }),
+      ),
+      ...(src.macroBudget ? { macroBudget: { ...src.macroBudget } } : {}),
+    };
+    PROGRAMS.push(forked);
+    MEMBERSHIPS.push({ programId: forked.id, userId: newOwnerId, role: "proprietaire" });
+    src.forks += 1;
+    return forked;
+  }
+
+  async savePremiersJours(
+    programId: string,
+    items: { measureId: string; phase: PremiersJoursPhase; vehicule: string }[],
+  ): Promise<void> {
+    const prog = PROGRAMS.find((p) => p.id === programId);
+    if (!prog) return;
+    const byId = new Map<string, { title: string; blocTitle: string; isKey: boolean }>();
+    for (const b of prog.blocs) {
+      for (const c of b.chapters) {
+        for (const it of c.intentions) {
+          for (const m of it.measures) {
+            byId.set(m.id, {
+              title: m.title,
+              blocTitle: b.title,
+              isKey: it.keyMeasureId === m.id,
+            });
+          }
+        }
+      }
+    }
+    const phases: Record<PremiersJoursPhase, PremiersJoursItem[]> = {
+      "jour-1": [],
+      "semaine-1": [],
+      "cent-jours": [],
+    };
+    for (const item of items) {
+      const meta = byId.get(item.measureId);
+      if (!meta) continue;
+      phases[item.phase].push({
+        measureId: item.measureId,
+        label: meta.title,
+        vehicule: item.vehicule.trim() || "Décret",
+        blocLabel: meta.blocTitle,
+        ...(meta.isKey ? { isKey: true } : {}),
+      });
+    }
+    prog.premiersJours = { phases };
+  }
+
+  async listAttestations(
+    programId: string,
+    opts?: { targetType?: AttestationTargetType; targetId?: string },
+  ): Promise<AttestationRecord[]> {
+    return ATTESTATIONS.filter(
+      (a) =>
+        a.programId === programId &&
+        (!opts?.targetType || a.targetType === opts.targetType) &&
+        (!opts?.targetId || a.targetId === opts.targetId),
+    );
+  }
+
+  async upsertAttestation(input: {
+    programId: string;
+    programVersionId?: string;
+    auditorId: string;
+    targetType: AttestationTargetType;
+    targetId: string;
+    aspect: AttestationAspect;
+    stance: AttestationStance;
+    rationale: string;
+    sources?: Source[];
+  }): Promise<AttestationRecord> {
+    const now = new Date().toISOString();
+    const versionId = input.programVersionId ?? "v-mem";
+    const auditor = USERS.find((u) => u.id === input.auditorId);
+    const existing = ATTESTATIONS.find(
+      (a) =>
+        a.auditorId === input.auditorId &&
+        a.programVersionId === versionId &&
+        a.targetType === input.targetType &&
+        a.targetId === input.targetId &&
+        a.aspect === input.aspect,
+    );
+    if (existing) {
+      existing.stance = input.stance;
+      existing.rationale = input.rationale;
+      existing.sources = input.sources ?? [];
+      existing.updatedAt = now;
+      return existing;
+    }
+    const rec: AttestationRecord = {
+      id: `att-${crypto.randomUUID().slice(0, 8)}`,
+      programId: input.programId,
+      programVersionId: versionId,
+      versionLabel: "0.1",
+      auditorId: input.auditorId,
+      auditorName: auditor?.name ?? input.auditorId,
+      auditorBadge: auditor?.badge,
+      auditorVerified: auditor?.verified,
+      targetType: input.targetType,
+      targetId: input.targetId,
+      aspect: input.aspect,
+      stance: input.stance,
+      methodologyVersion: "v2",
+      rationale: input.rationale,
+      sources: input.sources ?? [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    ATTESTATIONS.unshift(rec);
+    return rec;
+  }
+
+  async deleteAttestation(
+    programId: string,
+    attestationId: string,
+    userId: string,
+  ): Promise<void> {
+    const idx = ATTESTATIONS.findIndex(
+      (a) => a.id === attestationId && a.programId === programId && a.auditorId === userId,
+    );
+    if (idx >= 0) ATTESTATIONS.splice(idx, 1);
   }
 }

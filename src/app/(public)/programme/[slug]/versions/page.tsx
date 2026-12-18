@@ -1,30 +1,65 @@
 import Link from "next/link";
 import { SiteHeader } from "@/components/SiteHeader";
 import { getStore } from "@/lib/db";
-import { requireProgramReadBySlug } from "@/lib/auth/guards";
-import { diffBlocs } from "@/lib/diff";
+import { canEdit, requireProgramReadBySlug } from "@/lib/auth/guards";
+import { diffBlocs, normalizeVersion } from "@/lib/diff";
 import { VersionDiffView } from "@/components/VersionDiffView";
+import {
+  PublishVersionButton,
+  VersionCompareSelector,
+  type VersionOption,
+} from "@/components/VersionCompareSelector";
 
 export const dynamic = "force-dynamic";
 
-// Page historique des versions d'un programme.
-// Chaque version commitée est listée avec son message, sa date, et les différences
-// avec la version précédente (diff mesures). La version actuelle (brouillon) est
-// comparée à la dernière version commitée.
+// Page historique des versions d'un programme avec comparateur A ↔ B et publication.
 export default async function VersionsPage({
   params,
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ diff?: string }>;
+  searchParams: Promise<{ diff?: string; from?: string; to?: string; preview?: string }>;
 }) {
   const { slug } = await params;
-  const { diff: diffParam } = await searchParams;
+  const { diff: diffParam, from: fromParam, to: toParam, preview } = await searchParams;
 
   const store = getStore();
-  const { program } = await requireProgramReadBySlug(slug);
-
+  const { program, role } = await requireProgramReadBySlug(slug, preview);
   const versions = await store.listVersions(program.id);
+  const editorCanPublish = canEdit(role);
+
+  const options: VersionOption[] = [
+    ...(editorCanPublish
+      ? [{ id: "draft", label: `Brouillon éditeur (v${normalizeVersion(program.version)})` }]
+      : []),
+    ...versions.map((v) => ({
+      id: v.id,
+      label: `v${normalizeVersion(v.version)}${program.publishedVersionId === v.id ? " · publiée" : ""}${v.message ? ` — ${v.message.slice(0, 40)}` : ""}`,
+    })),
+  ];
+
+  const resolveBlocs = (id: string) => {
+    if (id === "draft") return { label: "Brouillon éditeur", blocs: program.blocs };
+    const found = versions.find((v) => v.id === id);
+    if (!found) return null;
+    return { label: `v${normalizeVersion(found.version)}`, blocs: found.blocs };
+  };
+
+  const defaultFrom = versions[1]?.id ?? versions[0]?.id ?? "draft";
+  const defaultTo = versions[0]?.id ?? "draft";
+  const customCompare =
+    fromParam && toParam && fromParam !== toParam
+      ? (() => {
+          const a = resolveBlocs(fromParam);
+          const b = resolveBlocs(toParam);
+          if (!a || !b) return null;
+          return {
+            fromLabel: a.label,
+            toLabel: b.label,
+            diff: diffBlocs(a.blocs, b.blocs),
+          };
+        })()
+      : null;
 
   return (
     <>
@@ -40,9 +75,10 @@ export default async function VersionsPage({
             </div>
             <h1 className="mt-1 text-2xl font-semibold">Historique des versions</h1>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-full border border-encre bg-encre px-3 py-1 text-sm text-creme-50">
-              v{program.version} · brouillon actuel
+              v{normalizeVersion(program.version)}
+              {program.publishedVersionId ? " · brouillon" : ""}
             </span>
             <Link href={`/programme/${slug}`} className="btn">
               ← Programme
@@ -50,12 +86,45 @@ export default async function VersionsPage({
           </div>
         </div>
 
+        {/* Sélecteur comparateur A ↔ B */}
+        {options.length >= 2 && (
+          <div className="mt-6">
+            <VersionCompareSelector
+              slug={slug}
+              options={options}
+              initialFrom={fromParam ?? defaultFrom}
+              initialTo={toParam ?? defaultTo}
+            />
+          </div>
+        )}
+
+        {/* Diff A ↔ B sélectionné */}
+        {customCompare && (
+          <div className="mt-4 card overflow-hidden border-encre">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-trait bg-creme-100 px-4 py-3">
+              <div className="text-sm font-medium">
+                Comparaison : <span className="font-mono">{customCompare.fromLabel}</span> →{" "}
+                <span className="font-mono">{customCompare.toLabel}</span>
+              </div>
+              <Link
+                href={`/programme/${slug}/versions`}
+                className="text-xs text-encre-muted underline hover:text-encre"
+              >
+                Fermer la comparaison
+              </Link>
+            </div>
+            <div className="p-4">
+              <VersionDiffView diff={customCompare.diff} />
+            </div>
+          </div>
+        )}
+
         {versions.length === 0 && (
           <div className="mt-8 card p-6 text-sm text-encre-muted">
             <p className="font-medium">Aucune version commitée.</p>
             <p className="mt-1">
-              Utilisez le bouton « Valider une version » dans l&apos;éditeur pour créer
-              le premier snapshot du programme.
+              Utilisez le bouton « Valider une version » dans l&apos;éditeur pour créer le
+              premier snapshot figé du programme.
             </p>
           </div>
         )}
@@ -78,17 +147,27 @@ export default async function VersionsPage({
             const prev = versions[i + 1];
             const isExpanded = diffParam === v.id;
             const diff = prev ? diffBlocs(prev.blocs, v.blocs) : null;
+            const isPublishedRef = program.publishedVersionId === v.id;
 
             return (
-              <div key={v.id} className="card overflow-hidden">
-                {/* En-tête de version */}
+              <div
+                key={v.id}
+                className={`card overflow-hidden ${isPublishedRef ? "border-verifie/60" : ""}`}
+              >
                 <div className="flex flex-wrap items-start justify-between gap-3 p-4">
                   <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-lg font-semibold">v{v.version}</span>
-                      {i === 0 && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-lg font-semibold">
+                        v{normalizeVersion(v.version)}
+                      </span>
+                      {isPublishedRef && (
                         <span className="rounded-full border border-verifie/40 bg-verifie/10 px-2 py-0.5 text-[10px] text-verifie">
-                          Dernière version
+                          ◎ Publiée au public
+                        </span>
+                      )}
+                      {i === 0 && !isPublishedRef && (
+                        <span className="rounded-full border border-trait bg-creme-100 px-2 py-0.5 text-[10px] text-encre-muted">
+                          Dernier snapshot
                         </span>
                       )}
                     </div>
@@ -99,7 +178,15 @@ export default async function VersionsPage({
                       {new Date(v.createdAt).toLocaleString("fr-FR")}
                     </p>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {editorCanPublish && (
+                      <PublishVersionButton
+                        programId={program.id}
+                        slug={slug}
+                        versionId={v.id}
+                        isCurrentPublished={isPublishedRef}
+                      />
+                    )}
                     <Link
                       href={`/programme/${slug}/versions/${v.id}`}
                       className="btn px-3 py-1.5 text-xs"
@@ -112,27 +199,34 @@ export default async function VersionsPage({
                         className={`btn px-3 py-1.5 text-xs ${isExpanded ? "border-encre bg-encre text-creme-50" : ""}`}
                       >
                         {isExpanded ? "Masquer diff" : "Voir diff"}
-                        {!isExpanded && diff.stats.modified + diff.stats.added + diff.stats.removed > 0 && (
-                          <span className="ml-1.5 rounded-full bg-encre-ghost/20 px-1.5 py-0.5 text-[10px]">
-                            {diff.stats.added + diff.stats.removed + diff.stats.modified}
-                          </span>
-                        )}
+                        {!isExpanded &&
+                          diff.stats.modified + diff.stats.added + diff.stats.removed > 0 && (
+                            <span className="ml-1.5 rounded-full bg-encre-ghost/20 px-1.5 py-0.5 text-[10px]">
+                              {diff.stats.added + diff.stats.removed + diff.stats.modified}
+                            </span>
+                          )}
                       </Link>
                     )}
                     {!prev && (
-                      <span className="self-center text-xs text-encre-ghost">Version initiale</span>
+                      <span className="self-center text-xs text-encre-ghost">
+                        Version initiale
+                      </span>
                     )}
                   </div>
                 </div>
 
-                {/* Stats résumées */}
                 {diff && (
                   <div className="border-t border-trait px-4 py-2">
-                    <DiffStatLine diff={{ added: diff.stats.added, removed: diff.stats.removed, modified: diff.stats.modified }} />
+                    <DiffStatLine
+                      diff={{
+                        added: diff.stats.added,
+                        removed: diff.stats.removed,
+                        modified: diff.stats.modified,
+                      }}
+                    />
                   </div>
                 )}
 
-                {/* Diff déplié */}
                 {isExpanded && diff && (
                   <div className="border-t border-trait p-4">
                     <VersionDiffView diff={diff} />
@@ -167,15 +261,20 @@ function DraftVsLatest({
         <div>
           <div className="flex items-center gap-2">
             <span className="font-mono font-semibold">Brouillon actuel</span>
-            <span className="text-xs text-encre-ghost">vs v{latestVersion.version}</span>
+            <span className="text-xs text-encre-ghost">
+              vs v{normalizeVersion(latestVersion.version)}
+            </span>
           </div>
           {hasChanges ? (
             <p className="mt-0.5 text-xs text-or">
               {diff.stats.modified + diff.stats.added + diff.stats.removed} changement
-              {diff.stats.modified + diff.stats.added + diff.stats.removed > 1 ? "s" : ""} depuis la dernière version
+              {diff.stats.modified + diff.stats.added + diff.stats.removed > 1 ? "s" : ""}{" "}
+              depuis la dernière version
             </p>
           ) : (
-            <p className="mt-0.5 text-xs text-verifie">✓ Brouillon identique à la dernière version</p>
+            <p className="mt-0.5 text-xs text-verifie">
+              ✓ Brouillon identique à la dernière version
+            </p>
           )}
         </div>
         {hasChanges && (
@@ -202,16 +301,21 @@ function DiffStatLine({
   diff: { added: number; removed: number; modified: number };
 }) {
   const parts = [];
-  if (diff.added > 0) parts.push({ n: diff.added, label: "ajoutée", color: "text-capital-biodiv" });
-  if (diff.removed > 0) parts.push({ n: diff.removed, label: "supprimée", color: "text-conteste" });
-  if (diff.modified > 0) parts.push({ n: diff.modified, label: "modifiée", color: "text-or" });
-  if (parts.length === 0) return <span className="text-xs text-encre-ghost">Aucun changement de mesure</span>;
+  if (diff.added > 0)
+    parts.push({ n: diff.added, label: "ajoutée", color: "text-capital-biodiv" });
+  if (diff.removed > 0)
+    parts.push({ n: diff.removed, label: "supprimée", color: "text-conteste" });
+  if (diff.modified > 0)
+    parts.push({ n: diff.modified, label: "modifiée", color: "text-or" });
+  if (parts.length === 0)
+    return <span className="text-xs text-encre-ghost">Aucun changement de mesure</span>;
 
   return (
     <div className="flex flex-wrap gap-3">
       {parts.map(({ n, label, color }) => (
         <span key={label} className={`text-xs ${color}`}>
-          {n} {label}{n > 1 ? "s" : ""}
+          {n} {label}
+          {n > 1 ? "s" : ""}
         </span>
       ))}
     </div>

@@ -228,6 +228,10 @@ export interface Program {
   organizationId?: string;
   visibility: Visibility;
   version: string;
+  publishedVersionId?: string;
+  publishedAt?: string;
+  hasActivePreviewToken?: boolean;
+  previewTokenExpiresAt?: string;
   governance?: ProgramGovernance;
   avantPropos: string;
   /** Résumé court pour la découverte. */
@@ -253,6 +257,7 @@ export interface ProgramVersion {
   avantPropos: string;
   macroBudget?: MacroBudget;
   message?: string;      // message de commit optionnel
+  isPublished?: boolean;
   createdBy: string;     // userId
   createdAt: string;
 }
@@ -435,6 +440,7 @@ export interface CitizenBudget {
 export type PremiersJoursPhase = "jour-1" | "semaine-1" | "cent-jours";
 
 export interface PremiersJoursItem {
+  measureId?: string;
   label: string;
   vehicule: string;
   blocLabel: string;
@@ -523,4 +529,30 @@ export interface NotificationItem {
   linkUrl?: string | null;
   readAt?: string | null;
   createdAt: string;
+}
+
+// ── Attestations d'auditeurs v1 (Sprint 4) ──────────────────────────────────
+
+export type AttestationTargetType = "program" | "measure";
+export type AttestationAspect = "budget" | "ecologie";
+export type AttestationStance = "atteste" | "reserve" | "conteste";
+
+export interface AttestationRecord {
+  id: string;
+  programId: string;
+  programVersionId: string;
+  versionLabel?: string;
+  auditorId: string;
+  auditorName?: string;
+  auditorBadge?: Badge;
+  auditorVerified?: boolean;
+  targetType: AttestationTargetType;
+  targetId: string;
+  aspect: AttestationAspect;
+  stance: AttestationStance;
+  methodologyVersion: string;
+  rationale: string;
+  sources: Source[];
+  createdAt: string;
+  updatedAt: string;
 }
