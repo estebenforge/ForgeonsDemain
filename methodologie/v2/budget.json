@@ -1,0 +1,38 @@
+{
+  "version": "v2",
+  "libelle": "Budget — Référentiel normalisé et hypothèses macro France (PLF 2025/2026)",
+  "sources": [
+    { "label": "PLF — Rapport économique, social et financier (RESF)", "url": "https://www.budget.gouv.fr" },
+    { "label": "INSEE — Comptes nationaux annuels", "url": "https://www.insee.fr" },
+    { "label": "Haut Conseil des finances publiques (HCFP)", "url": "https://www.hcfp.fr" }
+  ],
+  "canonicalUnit": "EUR",
+  "displayUnits": {
+    "€": { "multiplier": 1, "label": "€" },
+    "k€": { "multiplier": 1000, "label": "k€" },
+    "M€": { "multiplier": 1000000, "label": "M€" },
+    "Md€": { "multiplier": 1000000000, "label": "Md€" }
+  },
+  "mandatYears": 5,
+  "horizon": { "debut": 2027, "fin": 2031 },
+  "defaultMacro": {
+    "depensesReferenceEur": 0,
+    "recettesReferenceEur": 0,
+    "croissancePibAnnuelle": 0.014,
+    "inflationAnnuelle": 0.02,
+    "elasticiteEmploi": 0.3,
+    "effetRetourCoefficient": 0.4,
+    "effetRetourActif": false,
+    "periodeAnnees": 5,
+    "displayUnit": "Md€"
+  },
+  "rules": {
+    "signConvention": "amountEur est toujours un entier >= 0 en euros. La direction budgétaire est portée exclusivement par kind (depense = -1, recette = +1, redeploiement = 0 sur le solde net).",
+    "unestimatedHandling": "budget.status === 'non_chiffre' n'est jamais assimilé à 0 €. Les mesures réglementaires sans coût direct utilisent explicitement status === 'sans_impact_budgetaire'.",
+    "horizonRules": {
+      "annuel": "mandatTotalEur = amountEur * mandatYears ; récurrent chaque année 1..N.",
+      "mandat": "mandatTotalEur = amountEur ; lissé sur 1..N dans la trajectoire.",
+      "ponctuel": "mandatTotalEur = amountEur ; imputé uniquement sur yearOffset (défaut An 1) dans la trajectoire."
+    }
+  }
+}

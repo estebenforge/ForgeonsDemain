@@ -34,6 +34,10 @@ import type {
   VoteValue,
 } from "@/types";
 import type {
+  MeasureRelationItem,
+  MeasureRelationType,
+} from "@/lib/chiffrage/v2/types";
+import type {
   BlocPatch,
   ChapterPatch,
   IntentionPatch,
@@ -329,4 +333,14 @@ export interface DataStore {
   countUnreadNotifications(userId: string): Promise<number>;
   markNotificationRead(notificationId: string, userId: string): Promise<void>;
   markAllNotificationsRead(userId: string): Promise<void>;
+
+  // ── Liens entre mesures (Sprint 3 : financée par, dépend de, en tension) ──
+  addMeasureRelation(input: {
+    programId: string;
+    sourceMeasureId: string;
+    targetMeasureId: string;
+    type: MeasureRelationType;
+    note?: string;
+  }): Promise<MeasureRelationItem>;
+  removeMeasureRelation(programId: string, relationId: string): Promise<void>;
 }

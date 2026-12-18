@@ -37,6 +37,15 @@ import type {
   Source,
   Visibility,
 } from "@/types";
+import {
+  measureBudgetV2Schema,
+  measureEcologyV2Schema,
+  measureRelationCreateSchema,
+  type MeasureBudgetV2,
+  type MeasureEcologyV2,
+  type MeasureRelationItem,
+  type MeasureRelationType,
+} from "@/lib/chiffrage/v2";
 import { nextVersion } from "@/lib/diff";
 import { randomUUID } from "node:crypto";
 
@@ -59,6 +68,8 @@ export async function saveMeasureAction(input: {
   body: string;
   status?: MeasureStatus;
   costing: IndicativeCosting;
+  budgetV2?: MeasureBudgetV2;
+  ecologieV2?: MeasureEcologyV2;
   smart: SmartObjective | null;
   detach: boolean;
   sources: Source[];
@@ -81,12 +92,20 @@ export async function saveMeasureAction(input: {
   const parsedStatus = input.status
     ? measureStatusSchema.safeParse(input.status)
     : null;
+  const parsedBudgetV2 = input.budgetV2
+    ? measureBudgetV2Schema.parse(input.budgetV2)
+    : undefined;
+  const parsedEcoV2 = input.ecologieV2
+    ? measureEcologyV2Schema.parse(input.ecologieV2)
+    : undefined;
 
   const patch: MeasurePatch = {
     title: input.title,
     body: input.body,
     ...(parsedStatus?.success ? { status: parsedStatus.data } : {}),
     costing: input.costing,
+    ...(parsedBudgetV2 ? { budgetV2: parsedBudgetV2 } : {}),
+    ...(parsedEcoV2 ? { ecologieV2: parsedEcoV2 } : {}),
     smart: input.smart ?? undefined,
     sources: input.sources,
     ...(input.detach ? { copiedFrom: undefined } : {}),
@@ -100,6 +119,52 @@ export async function saveMeasureAction(input: {
     await store.updateMeasure(input.programId, input.measureId, patch);
   }
 
+  revalidateProgram(prog.slug);
+  return { ok: true };
+}
+
+export async function addMeasureRelationAction(input: {
+  programId: string;
+  sourceMeasureId: string;
+  targetMeasureId: string;
+  type: MeasureRelationType;
+  note?: string;
+}): Promise<{ ok: true; relation: MeasureRelationItem } | { error: string }> {
+  const parsed = measureRelationCreateSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Lien invalide." };
+  }
+  const store = getStore();
+  const prog = await store.getProgramById(input.programId);
+  if (!prog) return { error: "Programme introuvable." };
+  const blocId = findBlocIdForNode(prog.blocs, parsed.data.sourceMeasureId);
+  if (!blocId) return { error: "Mesure source introuvable." };
+  await requireBlocEditor(input.programId, blocId);
+
+  const relation = await store.addMeasureRelation({
+    programId: prog.id,
+    sourceMeasureId: parsed.data.sourceMeasureId,
+    targetMeasureId: parsed.data.targetMeasureId,
+    type: parsed.data.type,
+    note: parsed.data.note,
+  });
+  revalidateProgram(prog.slug);
+  return { ok: true, relation };
+}
+
+export async function removeMeasureRelationAction(input: {
+  programId: string;
+  sourceMeasureId: string;
+  relationId: string;
+}): Promise<{ ok: true }> {
+  const store = getStore();
+  const prog = await store.getProgramById(input.programId);
+  if (!prog) throw new Error("Programme introuvable.");
+  const blocId = findBlocIdForNode(prog.blocs, input.sourceMeasureId);
+  if (!blocId) throw new Error("Mesure introuvable.");
+  await requireBlocEditor(input.programId, blocId);
+
+  await store.removeMeasureRelation(prog.id, input.relationId);
   revalidateProgram(prog.slug);
   return { ok: true };
 }

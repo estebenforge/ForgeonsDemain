@@ -1,14 +1,24 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import {
+  formatCo2Tonnes,
+  formatEauMm3,
+  formatSignedEur,
+  formatSolsHa,
+} from "@/lib/chiffrage/v2";
 
 export interface MeasureForCompare {
   id: string;
   title: string;
   group: string; // "Bloc › Chapitre"
+  /** Euros canoniques signés annualisés (`undefined` = non chiffré). */
   budget?: number;
+  /** t CO₂eq/an */
   co2?: number;
+  /** ha (mandat) */
   sols?: number;
+  /** Mm³/an */
   eau?: number;
 }
 
@@ -24,18 +34,25 @@ export interface CitizenForCompare {
 type Capital = "budget" | "co2" | "sols" | "eau";
 
 const CAPITALS: { key: Capital; label: string; unit: string; color: string }[] = [
-  { key: "budget", label: "Budget €", unit: "/an", color: "text-encre" },
-  { key: "co2", label: "CO₂", unit: "t eq/an", color: "text-capital-co2" },
-  { key: "sols", label: "Sols", unit: "m²/an", color: "text-capital-sols" },
-  { key: "eau", label: "Eau", unit: "m³/an", color: "text-capital-eau" },
+  { key: "budget", label: "Budget €/an", unit: "€/an", color: "text-encre" },
+  { key: "co2", label: "CO₂", unit: "t CO₂eq/an", color: "text-capital-co2" },
+  { key: "sols", label: "Sols", unit: "ha", color: "text-capital-sols" },
+  { key: "eau", label: "Eau", unit: "Mm³/an", color: "text-capital-eau" },
 ];
 
-function fmt(n: number) {
-  return (n > 0 ? "+ " : n < 0 ? "− " : "") +
-    Math.abs(n).toLocaleString("fr-FR", { maximumFractionDigits: 2 });
+function formatCapitalValue(capital: Capital, val: number): string {
+  switch (capital) {
+    case "budget":
+      return formatSignedEur(val);
+    case "co2":
+      return formatCo2Tonnes(val);
+    case "sols":
+      return formatSolsHa(val);
+    case "eau":
+      return formatEauMm3(val);
+  }
 }
 
-// Valeur d'un budget (officiel ou citoyen) pour un capital donné
 function getValue(
   measureId: string,
   budgetId: "officiel" | string,
@@ -90,7 +107,6 @@ export function MesureCompareClient({
     return [...rows].sort((x, y) => Math.abs(y.a ?? 0) - Math.abs(x.a ?? 0));
   }, [rows, sortBy]);
 
-  // Normalisation pour les barres : max valeur absolue sur cet axe
   const maxVal = useMemo(() => {
     let m = 0;
     for (const r of rows) {
@@ -99,77 +115,79 @@ export function MesureCompareClient({
     return m || 1;
   }, [rows]);
 
-  // Résumé total
   const totals = useMemo(() => {
     let sumA = 0;
     let sumB = 0;
     let countA = 0;
     let countB = 0;
     for (const r of rows) {
-      if (r.a !== undefined) { sumA += r.a; countA++; }
-      if (r.b !== undefined) { sumB += r.b; countB++; }
+      if (r.a !== undefined) {
+        sumA += r.a;
+        countA++;
+      }
+      if (r.b !== undefined) {
+        sumB += r.b;
+        countB++;
+      }
     }
     return { sumA, sumB, countA, countB };
   }, [rows]);
 
-  if (citizens.length === 0) {
-    return (
-      <div className="mt-8">
-        <div className="label mb-2">Comparaison mesure par mesure</div>
-        <div className="card p-5 text-sm text-encre-muted">
-          Aucune simulation citoyenne disponible. Créez une simulation sur la{" "}
-          <a href="#" className="underline">page de simulation</a> pour comparer.
-        </div>
-      </div>
-    );
-  }
+  if (citizens.length === 0) return null;
 
   const budgetOptions = [
     { id: "officiel", label: "Officiel" },
     ...citizens.map((c) => ({ id: c.id, label: c.title })),
   ];
 
+  const visibleRows = sorted.filter((r) => r.a !== undefined || r.b !== undefined);
+
   return (
     <div className="mt-8">
       <div className="flex flex-wrap items-center gap-2">
         <div className="label">Comparaison mesure par mesure</div>
         <span className="rounded-full border border-trait bg-creme-100 px-2 py-0.5 text-[10px] normal-case tracking-normal text-encre-muted">
-          {measures.length} mesures
+          {visibleRows.length} / {measures.length} mesures chiffrées sur cet axe
         </span>
       </div>
 
       {/* Sélecteurs */}
       <div className="mt-3 flex flex-wrap items-end gap-3">
         <div>
-          <div className="label mb-1 text-[10px]">Budget A (référence)</div>
+          <div className="label mb-1 text-[10px]">Scénario A (référence)</div>
           <select
             className="field text-sm"
             value={budgetA}
             onChange={(e) => setBudgetA(e.target.value)}
           >
             {budgetOptions.map((o) => (
-              <option key={o.id} value={o.id}>{o.label}</option>
+              <option key={o.id} value={o.id}>
+                {o.label}
+              </option>
             ))}
           </select>
         </div>
         <div>
-          <div className="label mb-1 text-[10px]">Budget B (comparé)</div>
+          <div className="label mb-1 text-[10px]">Scénario B (comparé)</div>
           <select
             className="field text-sm"
             value={budgetB}
             onChange={(e) => setBudgetB(e.target.value)}
           >
             {budgetOptions.map((o) => (
-              <option key={o.id} value={o.id}>{o.label}</option>
+              <option key={o.id} value={o.id}>
+                {o.label}
+              </option>
             ))}
           </select>
         </div>
         <div>
-          <div className="label mb-1 text-[10px]">Critère</div>
-          <div className="flex rounded-lg border border-trait overflow-hidden">
+          <div className="label mb-1 text-[10px]">Indicateur</div>
+          <div className="flex overflow-hidden rounded-lg border border-trait">
             {CAPITALS.map((cap) => (
               <button
                 key={cap.key}
+                type="button"
                 onClick={() => setCapital(cap.key)}
                 className={`px-3 py-1.5 text-xs transition-colors ${
                   capital === cap.key
@@ -197,74 +215,111 @@ export function MesureCompareClient({
       </div>
 
       {/* Résumé totaux */}
-      <div className="mt-4 grid grid-cols-3 gap-3">
+      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
         {[
-          { label: `Total A · ${budgetOptions.find(o => o.id === budgetA)?.label}`, val: totals.sumA, main: true },
-          { label: `Total B · ${budgetOptions.find(o => o.id === budgetB)?.label}`, val: totals.sumB, main: false },
-          { label: "Δ B − A", val: totals.sumB - totals.sumA, main: false },
+          {
+            label: `Total A · ${budgetOptions.find((o) => o.id === budgetA)?.label}`,
+            val: totals.countA > 0 ? formatCapitalValue(capital, totals.sumA) : "Non quantifié",
+            main: true,
+          },
+          {
+            label: `Total B · ${budgetOptions.find((o) => o.id === budgetB)?.label}`,
+            val: totals.countB > 0 ? formatCapitalValue(capital, totals.sumB) : "Non quantifié",
+            main: false,
+          },
+          {
+            label: "Δ B − A",
+            val:
+              totals.countA > 0 || totals.countB > 0
+                ? formatCapitalValue(capital, totals.sumB - totals.sumA)
+                : "—",
+            main: false,
+          },
         ].map(({ label, val, main }) => (
           <div key={label} className={`card p-3 ${main ? "border-encre" : ""}`}>
             <div className="label text-[10px]">{label}</div>
             <div className={`mt-1 font-mono text-base font-semibold tabular-nums ${capMeta.color}`}>
-              {fmt(val)} <span className="text-xs font-normal text-encre-ghost">{capMeta.unit}</span>
+              {val}
             </div>
           </div>
         ))}
       </div>
 
       {/* Tableau */}
-      <div className="mt-4 overflow-x-auto rounded-card border border-trait">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-trait bg-creme-100 text-left">
-              <th className="label px-4 py-2 font-normal">Mesure</th>
-              <th className={`label px-3 py-2 text-right font-normal ${capMeta.color}`}>
-                A · {capMeta.unit}
-              </th>
-              <th className={`label px-3 py-2 text-right font-normal ${capMeta.color}`}>
-                B · {capMeta.unit}
-              </th>
-              <th className="label px-3 py-2 text-right font-normal">Δ B−A</th>
-              <th className="label px-4 py-2 font-normal">Visualisation</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sorted.map((row) => {
-              const noData = row.a === undefined && row.b === undefined;
-              if (noData) return null;
-              const ratioA = Math.abs(row.a ?? 0) / maxVal;
-              const ratioB = Math.abs(row.b ?? 0) / maxVal;
-              const deltaColor = row.delta === 0
-                ? "text-encre-ghost"
-                : row.delta > 0
-                ? "text-conteste"
-                : "text-capital-biodiv";
-              return (
-                <tr key={row.id} className="border-b border-trait/50 last:border-0 hover:bg-creme-100/50">
-                  <td className="px-4 py-2.5">
-                    <div className="font-medium leading-snug">{row.title}</div>
-                    <div className="text-[10px] text-encre-ghost">{row.group}</div>
-                  </td>
-                  <td className="px-3 py-2.5 text-right font-mono tabular-nums">
-                    {row.a !== undefined ? fmt(row.a) : <span className="text-encre-ghost">—</span>}
-                  </td>
-                  <td className="px-3 py-2.5 text-right font-mono tabular-nums">
-                    {row.b !== undefined ? fmt(row.b) : <span className="text-encre-ghost">—</span>}
-                  </td>
-                  <td className={`px-3 py-2.5 text-right font-mono tabular-nums ${deltaColor}`}>
-                    {row.delta !== 0 ? fmt(row.delta) : "="}
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <DualBar ratioA={ratioA} ratioB={ratioB} signA={Math.sign(row.a ?? 0)} signB={Math.sign(row.b ?? 0)} />
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      {visibleRows.length === 0 ? (
+        <div className="card mt-4 p-4 text-xs text-encre-muted">
+          Aucune mesure n&apos;est quantifiée sur « {capMeta.label} » dans ces deux scénarios.
+        </div>
+      ) : (
+        <div className="mt-4 overflow-x-auto rounded-card border border-trait">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-trait bg-creme-100 text-left">
+                <th className="label px-4 py-2 font-normal">Mesure</th>
+                <th className={`label px-3 py-2 text-right font-normal ${capMeta.color}`}>A</th>
+                <th className={`label px-3 py-2 text-right font-normal ${capMeta.color}`}>B</th>
+                <th className="label px-3 py-2 text-right font-normal">Δ B−A</th>
+                <th className="label px-4 py-2 font-normal">Visualisation</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibleRows.map((row) => {
+                const ratioA = Math.abs(row.a ?? 0) / maxVal;
+                const ratioB = Math.abs(row.b ?? 0) / maxVal;
+                const deltaColor =
+                  row.delta === 0
+                    ? "text-encre-ghost"
+                    : capital === "budget"
+                      ? row.delta > 0
+                        ? "text-capital-biodiv"
+                        : "text-conteste"
+                      : row.delta > 0
+                        ? "text-conteste"
+                        : "text-capital-biodiv";
+                return (
+                  <tr
+                    key={row.id}
+                    className="border-b border-trait/50 last:border-0 hover:bg-creme-100/50"
+                  >
+                    <td className="px-4 py-2.5">
+                      <div className="font-medium leading-snug">{row.title}</div>
+                      <div className="text-[10px] text-encre-ghost">{row.group}</div>
+                    </td>
+                    <td className="px-3 py-2.5 text-right font-mono text-xs tabular-nums">
+                      {row.a !== undefined ? (
+                        formatCapitalValue(capital, row.a)
+                      ) : (
+                        <span className="text-encre-ghost">Non chiffré</span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 text-right font-mono text-xs tabular-nums">
+                      {row.b !== undefined ? (
+                        formatCapitalValue(capital, row.b)
+                      ) : (
+                        <span className="text-encre-ghost">Non chiffré</span>
+                      )}
+                    </td>
+                    <td className={`px-3 py-2.5 text-right font-mono text-xs tabular-nums ${deltaColor}`}>
+                      {row.delta !== 0 ? formatCapitalValue(capital, row.delta) : "="}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <DualBar
+                        ratioA={ratioA}
+                        ratioB={ratioB}
+                        signA={Math.sign(row.a ?? 0)}
+                        signB={Math.sign(row.b ?? 0)}
+                      />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
       <p className="mt-2 text-xs text-encre-ghost">
-        Les valeurs sans override citoyen reprennent le chiffrage officiel. Indicatif uniquement.
+        Toute mesure sans surcharge citoyenne hérite automatiquement du chiffrage officiel. Les
+        indicateurs ne sont jamais additionnés entre eux.
       </p>
     </div>
   );

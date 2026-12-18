@@ -2,9 +2,13 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { StarCount } from "@/components/ui";
 import { DiscoverList, type DiscoverRow } from "@/components/DiscoverList";
 import { getStore } from "@/lib/db";
-import { computeBudget } from "@/lib/chiffrage";
+import {
+  computeBudgetV2,
+  formatSignedEur,
+  macroLegacyToV2,
+  programToCostingInputsV2,
+} from "@/lib/chiffrage/v2";
 import { flattenMeasures, topMeasuresByStars } from "@/lib/derived";
-import { formatMd } from "@/lib/format";
 import { createProgramAction } from "@/app/actions";
 
 export const dynamic = "force-dynamic";
@@ -21,11 +25,12 @@ export default async function DecouvrirPage() {
   const rows: DiscoverRow[] = await Promise.all(
     programs.map(async (p) => {
       const owner = await store.getUser(p.ownerId);
-      const budget = await store.getOfficialCosting(p.id, "budget");
-      const solde =
-        budget?.budget !== undefined
-          ? computeBudget(budget.budget.postes, budget.budget.hypotheses).solde
-          : 0;
+      const inputs = programToCostingInputsV2(p);
+      const budgetV2 = computeBudgetV2(inputs, macroLegacyToV2(p.macroBudget));
+      const soldeLabel =
+        budgetV2.coverage.estimatedCount > 0
+          ? `${formatSignedEur(budgetV2.measuresNetBalance.annualizedAvgEur)}/an`
+          : "Non chiffré";
       const measures = flattenMeasures(p);
       const haystack = [
         p.title,
@@ -45,7 +50,7 @@ export default async function DecouvrirPage() {
         ownerName: owner?.name,
         ownerBadge: owner?.badge,
         ownerVerified: owner?.verified,
-        soldeLabel: formatMd(solde),
+        soldeLabel,
         nbBlocs: p.blocs.length,
         nbMesures: measures.length,
         themes: p.blocs.map((b) => b.title),

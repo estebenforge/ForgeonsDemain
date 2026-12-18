@@ -4,8 +4,12 @@ import { Editor } from "@/components/editor/Editor";
 import { SiteHeader } from "@/components/SiteHeader";
 import { getStore } from "@/lib/db";
 import { canAccessEditor, currentUserId, roleFor } from "@/lib/auth/guards";
-import { computeBudget, computeEcologie } from "@/lib/chiffrage";
-import { formatMd } from "@/lib/format";
+import {
+  computeBudgetV2,
+  formatSignedEur,
+  macroLegacyToV2,
+  programToCostingInputsV2,
+} from "@/lib/chiffrage/v2";
 
 // L'éditeur est une surface d'écriture : rendu dynamique (relit la source de
 // vérité à chaque chargement) et protégé (propriétaire/collaborateur seulement).
@@ -34,17 +38,14 @@ export default async function EditeurPage({
       ? await store.getUserScopedBlocIds(program.id, uid)
       : [];
 
-  // Indicateurs globaux de la barre du haut : issus du chiffrage d'ensemble
-  // OFFICIEL (jamais l'addition des mesures indicatives).
-  const budget = await store.getOfficialCosting(program.id, "budget");
-  const eco = await store.getOfficialCosting(program.id, "ecologie");
+  // Indicateurs globaux v2 (calculés en direct depuis le moteur v2 — zéro score unique)
+  const inputsV2 = programToCostingInputsV2(program);
+  const budgetV2 = computeBudgetV2(inputsV2, macroLegacyToV2(program.macroBudget));
   const soldeLabel =
-    budget?.budget !== undefined
-      ? formatMd(computeBudget(budget.budget.postes, budget.budget.hypotheses).solde)
-      : "—";
-  const nbCapitaux = eco?.ecologie
-    ? Object.keys(computeEcologie(eco.ecologie.postes).capitaux).length
-    : 4;
+    budgetV2.coverage.estimatedCount > 0
+      ? `${formatSignedEur(budgetV2.measuresNetBalance.annualizedAvgEur)}/an`
+      : "À chiffrer";
+  const nbCapitaux = 6;
 
   return (
     <Editor

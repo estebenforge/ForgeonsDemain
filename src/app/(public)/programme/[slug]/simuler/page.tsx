@@ -43,9 +43,10 @@ export default async function SimulerPage({
         </div>
         <h1 className="text-2xl font-semibold">Simulations citoyennes</h1>
         <p className="mt-2 max-w-2xl text-sm text-encre-muted">
-          Chaque citoyen peut créer sa propre évaluation de ce programme — budget
-          alternatif mesure par mesure, notation écologique (+++ à ---). Les simulations
-          sont publiques et indépendantes du programme officiel.
+          Chaque citoyen peut créer sa propre évaluation de ce programme — chiffrage
+          budgétaire alternatif mesure par mesure, qualification Budget Vert (6 axes /
+          9 limites planétaires) et indicateurs physiques. Les simulations sont
+          publiques et indépendantes du programme officiel.
         </p>
 
         {/* Ma simulation (accès rapide) */}

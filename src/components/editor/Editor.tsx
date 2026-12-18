@@ -35,6 +35,10 @@ import type {
   IntentionPatch,
   MeasurePatch,
 } from "@/lib/db/tree-ops";
+import type {
+  MeasureBudgetV2,
+  MeasureEcologyV2,
+} from "@/lib/chiffrage/v2";
 import { newBloc, newChapter, newIntention, newMeasure } from "@/lib/factories";
 import { IndicatifTag } from "@/components/ui";
 import {
@@ -114,6 +118,18 @@ export function Editor({
     return { total, counts };
   }, [prog.blocs]);
 
+  const allMeasures = useMemo(
+    () =>
+      prog.blocs.flatMap((b) =>
+        b.chapters.flatMap((c) =>
+          c.intentions.flatMap((it) =>
+            it.measures.map((m) => ({ id: m.id, title: m.title, blocTitle: b.title })),
+          ),
+        ),
+      ),
+    [prog.blocs],
+  );
+
   const found = useMemo(() => findNode(prog, selection), [prog, selection]);
   const ctx = useMemo(() => contextIds(prog, selection), [prog, selection]);
 
@@ -145,6 +161,8 @@ export function Editor({
       body: string;
       status: MeasureStatus;
       costing: IndicativeCosting;
+      budgetV2: MeasureBudgetV2;
+      ecologieV2: MeasureEcologyV2;
       smart: SmartObjective | null;
       detach: boolean;
       sources: Source[];
@@ -155,6 +173,8 @@ export function Editor({
       body: input.body,
       status: input.status,
       costing: input.costing,
+      budgetV2: input.budgetV2,
+      ecologieV2: input.ecologieV2,
       smart: input.smart ?? undefined,
       sources: input.sources,
       ...(input.detach ? { copiedFrom: undefined } : {}),
@@ -169,6 +189,8 @@ export function Editor({
         body: input.body,
         status: input.status,
         costing: input.costing,
+        budgetV2: input.budgetV2,
+        ecologieV2: input.ecologieV2,
         smart: input.smart,
         detach: input.detach,
         sources: input.sources,
@@ -429,7 +451,9 @@ export function Editor({
           {found?.kind === "measure" && (
             <MeasureEditor
               key={found.measure.id}
+              programId={prog.id}
               measure={found.measure}
+              allMeasures={allMeasures}
               isKey={found.isKey}
               saving={saving}
               onToggleKey={() =>

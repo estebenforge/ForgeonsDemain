@@ -5,10 +5,13 @@ import { revalidatePath } from "next/cache";
 import { canReadProgram, currentUserId } from "@/lib/auth/guards";
 import { getStore } from "@/lib/db";
 import { citizenBudgetCreateSchema } from "@/lib/validation";
+import { citizenMeasureOverrideV2Schema } from "@/lib/chiffrage/v2";
 import type { CitizenMeasureOverride, MacroBudget } from "@/types";
 
 function revalidate(slug: string, budgetId?: string) {
   revalidatePath(`/programme/${slug}/simuler`);
+  revalidatePath(`/programme/${slug}/budget`);
+  revalidatePath(`/programme/${slug}/empreinte`);
   if (budgetId) revalidatePath(`/programme/${slug}/simuler/${budgetId}`);
 }
 
@@ -59,7 +62,24 @@ export async function saveOverridesAction(input: {
   const budget = await store.getCitizenBudget(input.budgetId);
   if (!budget) return { ok: false, error: "Simulation introuvable." };
 
-  await store.updateCitizenBudget(input.budgetId, { overrides: input.overrides });
+  const validatedOverrides: Record<string, CitizenMeasureOverride> = {};
+  for (const [measureId, rawOv] of Object.entries(input.overrides ?? {})) {
+    if (!measureId || measureId.length > 128) continue;
+    if (rawOv.v2 !== undefined) {
+      const parsedV2 = citizenMeasureOverrideV2Schema.safeParse(rawOv.v2);
+      if (!parsedV2.success) {
+        return { ok: false, error: `Surcharge invalide sur la mesure ${measureId}.` };
+      }
+      validatedOverrides[measureId] = {
+        ...rawOv,
+        v2: parsedV2.data,
+      };
+    } else {
+      validatedOverrides[measureId] = rawOv;
+    }
+  }
+
+  await store.updateCitizenBudget(input.budgetId, { overrides: validatedOverrides });
   revalidate(budget.programSlug, input.budgetId);
   return { ok: true };
 }

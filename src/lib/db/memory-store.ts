@@ -27,6 +27,7 @@ import type {
   VoteValue,
 } from "@/types";
 import { ROLE_RANK } from "@/lib/permissions";
+import type { MeasureRelationItem, MeasureRelationType } from "@/lib/chiffrage/v2/types";
 import type { DataStore, OAuthUserInput } from "./types";
 import type {
   Bloc,
@@ -785,6 +786,52 @@ export class MemoryStore implements DataStore {
     const now = new Date().toISOString();
     for (const n of NOTIFICATIONS) {
       if (n.userId === userId && !n.readAt) n.readAt = now;
+    }
+  }
+
+  async addMeasureRelation(input: {
+    programId: string;
+    sourceMeasureId: string;
+    targetMeasureId: string;
+    type: MeasureRelationType;
+    note?: string;
+  }): Promise<MeasureRelationItem> {
+    const item: MeasureRelationItem = {
+      id: `rel-${crypto.randomUUID().slice(0, 8)}`,
+      sourceMeasureId: input.sourceMeasureId,
+      targetMeasureId: input.targetMeasureId,
+      type: input.type,
+      ...(input.note ? { note: input.note } : {}),
+    };
+    const prog = PROGRAMS.find((p) => p.id === input.programId);
+    if (prog) {
+      prog.blocs = applyMeasurePatch(prog.blocs, input.sourceMeasureId, {
+        relations: [
+          ...(prog.blocs
+            .flatMap((b) => b.chapters)
+            .flatMap((c) => c.intentions)
+            .flatMap((i) => i.measures)
+            .find((m) => m.id === input.sourceMeasureId)?.relations ?? []),
+          item,
+        ],
+      });
+    }
+    return item;
+  }
+
+  async removeMeasureRelation(programId: string, relationId: string): Promise<void> {
+    const prog = PROGRAMS.find((p) => p.id === programId);
+    if (!prog) return;
+    for (const b of prog.blocs) {
+      for (const c of b.chapters) {
+        for (const it of c.intentions) {
+          for (const m of it.measures) {
+            if (m.relations?.some((r) => r.id === relationId)) {
+              m.relations = m.relations.filter((r) => r.id !== relationId);
+            }
+          }
+        }
+      }
     }
   }
 }

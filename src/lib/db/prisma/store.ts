@@ -47,6 +47,23 @@ import type {
   VoteValue,
 } from "@/types";
 import { ROLE_RANK } from "@/lib/permissions";
+import {
+  BUDGET_VERT_AXES,
+  fromDbBudgetUnit,
+  toDbBudgetUnit,
+  type AxisQualificationV2,
+  type BudgetHorizon,
+  type BudgetKind,
+  type BudgetVertAxisId,
+  type BudgetVertState,
+  type CitizenMeasureOverrideV2,
+  type MeasureBudgetV2,
+  type MeasureEcologyV2,
+  type MeasureRelationItem,
+  type MeasureRelationType,
+  type PhysicalEcologyV2,
+  type YearOffset,
+} from "@/lib/chiffrage/v2";
 import type {
   BlocPatch,
   ChapterPatch,
@@ -76,6 +93,10 @@ const PROGRAM_TREE_INCLUDE = {
             include: {
               measures: {
                 orderBy: { order: "asc" as const },
+                include: {
+                  ecoAssessments: true,
+                  outgoingRelations: true,
+                },
               },
             },
           },
@@ -296,24 +317,38 @@ function mapProgram(row: ProgramWithTree): Program {
         ...(Array.isArray(i.sources) && i.sources.length > 0
           ? { sources: asJson<Source[]>(i.sources) }
           : {}),
-        measures: i.measures.map((m) => ({
-          id: m.id,
-          title: m.title,
-          body: m.body,
-          status: m.status as MeasureStatus,
-          stars: m.starsCount,
-          costing: asJson<IndicativeCosting>(m.legacyCosting) ?? DEFAULT_COSTING,
-          ...(asJson<SmartObjective>(m.smartObjective)
-            ? { smart: asJson<SmartObjective>(m.smartObjective) }
-            : {}),
-          ...(asJson<Provenance>(m.copiedFromSnapshot)
-            ? { copiedFrom: asJson<Provenance>(m.copiedFromSnapshot) }
-            : {}),
-          ...(m.reuses > 0 ? { reuses: m.reuses } : {}),
-          ...(Array.isArray(m.sources) && m.sources.length > 0
-            ? { sources: asJson<Source[]>(m.sources) }
-            : {}),
-        })),
+        measures: i.measures.map((m) => {
+          const budgetV2 = mapDbMeasureBudgetV2(m);
+          const ecologieV2 = mapDbMeasureEcologyV2(m);
+          const relations: MeasureRelationItem[] = m.outgoingRelations.map((r) => ({
+            id: r.id,
+            sourceMeasureId: r.sourceMeasureId,
+            targetMeasureId: r.targetMeasureId,
+            type: r.type as MeasureRelationType,
+            ...(r.note ? { note: r.note } : {}),
+          }));
+          return {
+            id: m.id,
+            title: m.title,
+            body: m.body,
+            status: m.status as MeasureStatus,
+            stars: m.starsCount,
+            costing: asJson<IndicativeCosting>(m.legacyCosting) ?? DEFAULT_COSTING,
+            ...(budgetV2 ? { budgetV2 } : {}),
+            ...(ecologieV2 ? { ecologieV2 } : {}),
+            ...(relations.length > 0 ? { relations } : {}),
+            ...(asJson<SmartObjective>(m.smartObjective)
+              ? { smart: asJson<SmartObjective>(m.smartObjective) }
+              : {}),
+            ...(asJson<Provenance>(m.copiedFromSnapshot)
+              ? { copiedFrom: asJson<Provenance>(m.copiedFromSnapshot) }
+              : {}),
+            ...(m.reuses > 0 ? { reuses: m.reuses } : {}),
+            ...(Array.isArray(m.sources) && m.sources.length > 0
+              ? { sources: asJson<Source[]>(m.sources) }
+              : {}),
+          };
+        }),
       })),
     })),
   }));
@@ -491,14 +526,37 @@ async function insertBlocsTreeTx(
               title: m.title,
               body: m.body,
               order: mIdx,
+              status: m.status ?? "idee",
               starsCount: m.stars ?? 0,
               reuses: m.reuses ?? 0,
               legacyCosting: toJsonInput(m.costing ?? DEFAULT_COSTING),
+              ...(m.budgetV2 ? toDbBudgetColumns(m.budgetV2) : {}),
+              ...(m.ecologieV2?.physical ? toDbPhysicalColumns(m.ecologieV2.physical) : {}),
               ...(m.smart ? { smartObjective: toJsonInput(m.smart) } : {}),
               ...(m.copiedFrom ? { copiedFromSnapshot: toJsonInput(m.copiedFrom) } : {}),
               sources: toJsonInput(m.sources ?? []),
             },
           });
+
+          if (m.ecologieV2) {
+            const ecoRows = BUDGET_VERT_AXES.map((axis) => {
+              const q = m.ecologieV2?.axes[axis];
+              if (!q || (q.state === "neutre" && !q.justification && !q.sourceUrl)) {
+                return null;
+              }
+              return {
+                measureId: m.id,
+                axis,
+                state: q.state,
+                justification: q.justification ?? null,
+                sourceUrl: q.sourceUrl ?? null,
+                methodologyVersion: "v2",
+              };
+            }).filter((r): r is NonNullable<typeof r> => r !== null);
+            if (ecoRows.length > 0) {
+              await tx.measureEcoAssessment.createMany({ data: ecoRows });
+            }
+          }
         }
 
         if (i.keyMeasureId && i.measures.some((m) => m.id === i.keyMeasureId)) {
@@ -506,6 +564,37 @@ async function insertBlocsTreeTx(
             where: { id: i.id },
             data: { keyMeasureId: i.keyMeasureId },
           });
+        }
+      }
+    }
+  }
+
+  // Pass 2 : restaurer les liens entre mesures si présents
+  const allMeasureIds = new Set(
+    blocs.flatMap((b) =>
+      b.chapters.flatMap((c) => c.intentions.flatMap((i) => i.measures.map((m) => m.id))),
+    ),
+  );
+  for (const b of blocs) {
+    for (const c of b.chapters) {
+      for (const i of c.intentions) {
+        for (const m of i.measures) {
+          for (const rel of m.relations ?? []) {
+            if (
+              rel.sourceMeasureId === m.id &&
+              rel.targetMeasureId !== m.id &&
+              allMeasureIds.has(rel.targetMeasureId)
+            ) {
+              await tx.measureRelation.create({
+                data: {
+                  sourceMeasureId: rel.sourceMeasureId,
+                  targetMeasureId: rel.targetMeasureId,
+                  type: rel.type,
+                  note: rel.note ?? null,
+                },
+              });
+            }
+          }
         }
       }
     }
@@ -1002,26 +1091,53 @@ export class PrismaStore implements DataStore {
         }
       : undefined;
 
-    await prisma.measure.update({
-      where: { id: measureId },
-      data: {
-        ...(patch.title !== undefined ? { title: patch.title } : {}),
-        ...(patch.body !== undefined ? { body: patch.body } : {}),
-        ...(patch.status !== undefined ? { status: patch.status } : {}),
-        ...(nextCosting ? { legacyCosting: toJsonInput(nextCosting) } : {}),
-        ...(patch.smart !== undefined
-          ? {
-              smartObjective:
-                patch.smart === null
-                  ? (null as unknown as Prisma.InputJsonValue)
-                  : toJsonInput(patch.smart),
-            }
-          : {}),
-        ...(patch.sources !== undefined
-          ? { sources: toJsonInput(patch.sources ?? []) }
-          : {}),
-        revision: { increment: 1 },
-      },
+    await prisma.$transaction(async (tx) => {
+      await tx.measure.update({
+        where: { id: measureId },
+        data: {
+          ...(patch.title !== undefined ? { title: patch.title } : {}),
+          ...(patch.body !== undefined ? { body: patch.body } : {}),
+          ...(patch.status !== undefined ? { status: patch.status } : {}),
+          ...(nextCosting ? { legacyCosting: toJsonInput(nextCosting) } : {}),
+          ...(patch.budgetV2 !== undefined ? toDbBudgetColumns(patch.budgetV2) : {}),
+          ...(patch.ecologieV2 !== undefined
+            ? toDbPhysicalColumns(patch.ecologieV2.physical)
+            : {}),
+          ...(patch.smart !== undefined
+            ? {
+                smartObjective:
+                  patch.smart === null
+                    ? (null as unknown as Prisma.InputJsonValue)
+                    : toJsonInput(patch.smart),
+              }
+            : {}),
+          ...(patch.sources !== undefined
+            ? { sources: toJsonInput(patch.sources ?? []) }
+            : {}),
+          revision: { increment: 1 },
+        },
+      });
+
+      if (patch.ecologieV2 !== undefined) {
+        await tx.measureEcoAssessment.deleteMany({ where: { measureId } });
+        const rows = BUDGET_VERT_AXES.map((axis) => {
+          const q = patch.ecologieV2?.axes[axis];
+          if (!q || (q.state === "neutre" && !q.justification && !q.sourceUrl)) {
+            return null;
+          }
+          return {
+            measureId,
+            axis,
+            state: q.state,
+            justification: q.justification ?? null,
+            sourceUrl: q.sourceUrl ?? null,
+            methodologyVersion: "v2",
+          };
+        }).filter((r): r is NonNullable<typeof r> => r !== null);
+        if (rows.length > 0) {
+          await tx.measureEcoAssessment.createMany({ data: rows });
+        }
+      }
     });
   }
 
@@ -1471,8 +1587,7 @@ export class PrismaStore implements DataStore {
     if (!row) return null;
     const overrides: Record<string, CitizenMeasureOverride> = {};
     for (const o of row.overrides) {
-      const legacy = asJson<CitizenMeasureOverride>(o.legacyOverride);
-      if (legacy) overrides[o.measureId] = legacy;
+      overrides[o.measureId] = mapDbCitizenOverride(o);
     }
     const macro = asJson<MacroBudget>(row.macroBudget);
     return {
@@ -1501,8 +1616,7 @@ export class PrismaStore implements DataStore {
     return rows.map((row) => {
       const overrides: Record<string, CitizenMeasureOverride> = {};
       for (const o of row.overrides) {
-        const legacy = asJson<CitizenMeasureOverride>(o.legacyOverride);
-        if (legacy) overrides[o.measureId] = legacy;
+        overrides[o.measureId] = mapDbCitizenOverride(o);
       }
       const macro = asJson<MacroBudget>(row.macroBudget);
       return {
@@ -1564,6 +1678,17 @@ export class PrismaStore implements DataStore {
               data: {
                 citizenBudgetId: id,
                 measureId,
+                ...(ov.v2?.budget ? toDbBudgetColumns(ov.v2.budget) : {}),
+                ecoClimatAttenuation: ov.v2?.axes?.climat_attenuation?.state ?? null,
+                ecoClimatAdaptation: ov.v2?.axes?.climat_adaptation?.state ?? null,
+                ecoEau: ov.v2?.axes?.eau?.state ?? null,
+                ecoEconomieCirculaire: ov.v2?.axes?.economie_circulaire?.state ?? null,
+                ecoPollutions: ov.v2?.axes?.pollutions?.state ?? null,
+                ecoBiodiversiteSols: ov.v2?.axes?.biodiversite_sols?.state ?? null,
+                co2TonnesPerYear: ov.v2?.physical?.co2TonnesPerYear ?? null,
+                solsHa: ov.v2?.physical?.solsHectares ?? null,
+                eauMm3PerYear: ov.v2?.physical?.eauMillionM3PerYear ?? null,
+                note: ov.v2?.rationale ?? null,
                 legacyOverride: toJsonInput(ov),
               },
             });
@@ -2261,4 +2386,270 @@ export class PrismaStore implements DataStore {
       data: { readAt: new Date() },
     });
   }
+
+  // ── Liens entre mesures (Sprint 3) ────────────────────────────────────────
+
+  async addMeasureRelation(input: {
+    programId: string;
+    sourceMeasureId: string;
+    targetMeasureId: string;
+    type: MeasureRelationType;
+    note?: string;
+  }): Promise<MeasureRelationItem> {
+    const prisma = getPrisma();
+    const [src, tgt] = await Promise.all([
+      prisma.measure.findFirst({
+        where: {
+          id: input.sourceMeasureId,
+          intention: { chapter: { bloc: { programId: input.programId } } },
+        },
+        select: { id: true },
+      }),
+      prisma.measure.findFirst({
+        where: {
+          id: input.targetMeasureId,
+          intention: { chapter: { bloc: { programId: input.programId } } },
+        },
+        select: { id: true },
+      }),
+    ]);
+    if (!src || !tgt) {
+      throw new Error("Les deux mesures doivent appartenir au même programme.");
+    }
+    const row = await prisma.measureRelation.upsert({
+      where: {
+        sourceMeasureId_targetMeasureId_type: {
+          sourceMeasureId: input.sourceMeasureId,
+          targetMeasureId: input.targetMeasureId,
+          type: input.type,
+        },
+      },
+      create: {
+        sourceMeasureId: input.sourceMeasureId,
+        targetMeasureId: input.targetMeasureId,
+        type: input.type,
+        note: input.note ?? null,
+      },
+      update: { note: input.note ?? null },
+    });
+    return {
+      id: row.id,
+      sourceMeasureId: row.sourceMeasureId,
+      targetMeasureId: row.targetMeasureId,
+      type: row.type as MeasureRelationType,
+      ...(row.note ? { note: row.note } : {}),
+    };
+  }
+
+  async removeMeasureRelation(programId: string, relationId: string): Promise<void> {
+    const prisma = getPrisma();
+    await prisma.measureRelation.deleteMany({
+      where: {
+        id: relationId,
+        sourceMeasure: {
+          intention: { chapter: { bloc: { programId } } },
+        },
+      },
+    });
+  }
+}
+
+// ── Helpers de mapping v2 (Budget structuré & Budget Vert) ──────────────────
+
+function toNum(d: Prisma.Decimal | null | undefined): number | undefined {
+  if (d === null || d === undefined) return undefined;
+  const n = Number(d);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function toDbBudgetColumns(b: MeasureBudgetV2) {
+  if (b.status === "chiffre") {
+    return {
+      budgetStatus: "chiffre" as const,
+      budgetKind: b.kind,
+      budgetAmountEur: b.amountEur,
+      budgetMinEur: b.minEur ?? null,
+      budgetMaxEur: b.maxEur ?? null,
+      budgetDisplayUnit: toDbBudgetUnit(b.displayUnit),
+      budgetHorizon: b.horizon,
+      budgetYearOffset: b.horizon === "ponctuel" ? (b.yearOffset ?? 1) : null,
+      budgetNote: b.note ?? null,
+    };
+  }
+  return {
+    budgetStatus: b.status,
+    budgetKind: null,
+    budgetAmountEur: null,
+    budgetMinEur: null,
+    budgetMaxEur: null,
+    budgetDisplayUnit: null,
+    budgetHorizon: null,
+    budgetYearOffset: null,
+    budgetNote: b.note ?? null,
+  };
+}
+
+function toDbPhysicalColumns(p?: PhysicalEcologyV2) {
+  return {
+    co2TonnesPerYear: p?.co2TonnesPerYear ?? null,
+    co2SourceUrl: p?.co2SourceUrl ?? null,
+    solsHa: p?.solsHectares ?? null,
+    solsSourceUrl: p?.solsSourceUrl ?? null,
+    eauMm3PerYear: p?.eauMillionM3PerYear ?? null,
+    eauSourceUrl: p?.eauSourceUrl ?? null,
+  };
+}
+
+function mapDbMeasureBudgetV2(m: {
+  budgetStatus: string;
+  budgetAmountEur: Prisma.Decimal | null;
+  budgetMinEur: Prisma.Decimal | null;
+  budgetMaxEur: Prisma.Decimal | null;
+  budgetDisplayUnit: string | null;
+  budgetKind: string | null;
+  budgetHorizon: string | null;
+  budgetYearOffset: number | null;
+  budgetNote: string | null;
+}): MeasureBudgetV2 | undefined {
+  if (m.budgetStatus === "chiffre" && m.budgetAmountEur !== null) {
+    const amountEur = toNum(m.budgetAmountEur);
+    if (amountEur === undefined) return undefined;
+    return {
+      status: "chiffre",
+      kind: (m.budgetKind as BudgetKind) ?? "depense",
+      amountEur,
+      ...(toNum(m.budgetMinEur) !== undefined ? { minEur: toNum(m.budgetMinEur) } : {}),
+      ...(toNum(m.budgetMaxEur) !== undefined ? { maxEur: toNum(m.budgetMaxEur) } : {}),
+      displayUnit: fromDbBudgetUnit(m.budgetDisplayUnit),
+      horizon: (m.budgetHorizon as BudgetHorizon) ?? "annuel",
+      ...(m.budgetYearOffset ? { yearOffset: m.budgetYearOffset as YearOffset } : {}),
+      ...(m.budgetNote ? { note: m.budgetNote } : {}),
+    };
+  }
+  if (m.budgetStatus === "sans_impact_budgetaire") {
+    return {
+      status: "sans_impact_budgetaire",
+      ...(m.budgetNote ? { note: m.budgetNote } : {}),
+    };
+  }
+  if (m.budgetNote) {
+    return { status: "non_chiffre", note: m.budgetNote };
+  }
+  return undefined;
+}
+
+function mapDbMeasureEcologyV2(m: {
+  co2TonnesPerYear: Prisma.Decimal | null;
+  co2SourceUrl: string | null;
+  solsHa: Prisma.Decimal | null;
+  solsSourceUrl: string | null;
+  eauMm3PerYear: Prisma.Decimal | null;
+  eauSourceUrl: string | null;
+  ecoAssessments: Array<{
+    axis: string;
+    state: string;
+    justification: string | null;
+    sourceUrl: string | null;
+  }>;
+}): MeasureEcologyV2 | undefined {
+  const axes: Partial<Record<BudgetVertAxisId, AxisQualificationV2>> = {};
+  for (const a of m.ecoAssessments) {
+    axes[a.axis as BudgetVertAxisId] = {
+      state: a.state as BudgetVertState,
+      ...(a.justification ? { justification: a.justification } : {}),
+      ...(a.sourceUrl ? { sourceUrl: a.sourceUrl } : {}),
+    };
+  }
+  const physical: PhysicalEcologyV2 = {
+    ...(toNum(m.co2TonnesPerYear) !== undefined
+      ? { co2TonnesPerYear: toNum(m.co2TonnesPerYear) }
+      : {}),
+    ...(m.co2SourceUrl ? { co2SourceUrl: m.co2SourceUrl } : {}),
+    ...(toNum(m.solsHa) !== undefined ? { solsHectares: toNum(m.solsHa) } : {}),
+    ...(m.solsSourceUrl ? { solsSourceUrl: m.solsSourceUrl } : {}),
+    ...(toNum(m.eauMm3PerYear) !== undefined
+      ? { eauMillionM3PerYear: toNum(m.eauMm3PerYear) }
+      : {}),
+    ...(m.eauSourceUrl ? { eauSourceUrl: m.eauSourceUrl } : {}),
+  };
+  const hasAxes = Object.keys(axes).length > 0;
+  const hasPhys = Object.keys(physical).length > 0;
+  if (!hasAxes && !hasPhys) return undefined;
+  return {
+    axes,
+    ...(hasPhys ? { physical } : {}),
+  };
+}
+
+function mapDbCitizenOverride(o: {
+  budgetStatus: string | null;
+  budgetAmountEur: Prisma.Decimal | null;
+  budgetDisplayUnit: string | null;
+  budgetKind: string | null;
+  budgetHorizon: string | null;
+  budgetYearOffset: number | null;
+  ecoClimatAttenuation: string | null;
+  ecoClimatAdaptation: string | null;
+  ecoEau: string | null;
+  ecoEconomieCirculaire: string | null;
+  ecoPollutions: string | null;
+  ecoBiodiversiteSols: string | null;
+  co2TonnesPerYear: Prisma.Decimal | null;
+  solsHa: Prisma.Decimal | null;
+  eauMm3PerYear: Prisma.Decimal | null;
+  note: string | null;
+  legacyOverride: Prisma.JsonValue | null;
+}): CitizenMeasureOverride {
+  const legacy = asJson<CitizenMeasureOverride>(o.legacyOverride) ?? {};
+  const v2: CitizenMeasureOverrideV2 = { ...(legacy.v2 ?? {}) };
+
+  if (o.budgetStatus === "chiffre" && o.budgetAmountEur !== null) {
+    const amountEur = toNum(o.budgetAmountEur);
+    if (amountEur !== undefined) {
+      v2.budget = {
+        status: "chiffre",
+        kind: (o.budgetKind as BudgetKind) ?? "depense",
+        amountEur,
+        displayUnit: fromDbBudgetUnit(o.budgetDisplayUnit),
+        horizon: (o.budgetHorizon as BudgetHorizon) ?? "annuel",
+        ...(o.budgetYearOffset ? { yearOffset: o.budgetYearOffset as YearOffset } : {}),
+      };
+    }
+  } else if (o.budgetStatus === "sans_impact_budgetaire") {
+    v2.budget = { status: "sans_impact_budgetaire" };
+  } else if (o.budgetStatus === "non_chiffre") {
+    v2.budget = { status: "non_chiffre" };
+  }
+
+  const axes: Partial<Record<BudgetVertAxisId, AxisQualificationV2>> = {
+    ...(v2.axes ?? {}),
+  };
+  const axisCols: [BudgetVertAxisId, string | null][] = [
+    ["climat_attenuation", o.ecoClimatAttenuation],
+    ["climat_adaptation", o.ecoClimatAdaptation],
+    ["eau", o.ecoEau],
+    ["economie_circulaire", o.ecoEconomieCirculaire],
+    ["pollutions", o.ecoPollutions],
+    ["biodiversite_sols", o.ecoBiodiversiteSols],
+  ];
+  for (const [axisId, st] of axisCols) {
+    if (st) axes[axisId] = { state: st as BudgetVertState };
+  }
+  if (Object.keys(axes).length > 0) v2.axes = axes;
+
+  const phys: Partial<PhysicalEcologyV2> = { ...(v2.physical ?? {}) };
+  if (toNum(o.co2TonnesPerYear) !== undefined) {
+    phys.co2TonnesPerYear = toNum(o.co2TonnesPerYear);
+  }
+  if (toNum(o.solsHa) !== undefined) phys.solsHectares = toNum(o.solsHa);
+  if (toNum(o.eauMm3PerYear) !== undefined) {
+    phys.eauMillionM3PerYear = toNum(o.eauMm3PerYear);
+  }
+  if (Object.keys(phys).length > 0) v2.physical = phys;
+  if (o.note) v2.rationale = o.note;
+
+  return {
+    ...legacy,
+    ...(Object.keys(v2).length > 0 ? { v2 } : {}),
+  };
 }

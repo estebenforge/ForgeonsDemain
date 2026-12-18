@@ -1,3 +1,10 @@
+import type {
+  MeasureBudgetV2,
+  MeasureEcologyV2,
+  MeasureRelationItem,
+  CitizenMeasureOverrideV2,
+} from "@/lib/chiffrage/v2/types";
+
 // Modèle de données de Forgeons Demain.
 // Entités du concept (voir concept-plateforme-programmes.md et CLAUDE.md).
 // Ces types décrivent le domaine ; la persistance est abstraite derrière src/lib/db.
@@ -127,6 +134,12 @@ export interface Measure {
   /** Étoiles = popularité (jamais validation des chiffres). */
   stars: number;
   costing: IndicativeCosting;
+  /** Chiffrage budgétaire structuré v2 (euros canoniques, nature, horizon, fourchette). */
+  budgetV2?: MeasureBudgetV2;
+  /** Écologie v2 : grille Budget Vert (6 axes / 5 états non compensables) + physique optionnel. */
+  ecologieV2?: MeasureEcologyV2;
+  /** Liens typés vers d'autres mesures (financée par, dépend de, en tension avec). */
+  relations?: MeasureRelationItem[];
   smart?: SmartObjective;
   /** Provenance si la mesure a été piochée ailleurs (snapshot + crédit). */
   copiedFrom?: Provenance;
@@ -388,22 +401,15 @@ export interface PropositionVote {
 // quel programme public. Le propriétaire de la simulation peut nommer des contributeurs
 // (édition libre) ; lui seul peut supprimer. Distinct des propositions (pas de fusion).
 
-/** Notation écologique indicative par mesure (non substituable entre capitaux). */
-export type EcoRating = "+++" | "++" | "+" | "n/a" | "-" | "--" | "---";
-
-/** Override citoyen sur une mesure : valeur budget alternative et/ou notation éco. */
+/** Override citoyen sur une mesure (v2 Budget + Budget Vert sans ecoScore). */
 export interface CitizenMeasureOverride {
-  /** Valeur budget alternative (même unité que le macroBudget du programme). */
+  /** Surcharge structurée v2 (recommandée). */
+  v2?: CitizenMeasureOverrideV2;
+  /** Champs hérités conservés uniquement en lecture de compatibilité. */
   budgetValue?: number;
-  /** Label d'affichage saisi librement. */
   budgetDisplay?: string;
-  /** Notation écologique indicative (+++ = très positif, --- = très négatif). */
-  ecoRating?: EcoRating;
-  /** CO₂ alternatif (t eq CO₂/an). */
   co2Value?: number;
-  /** Artificialisation des sols alternative (m²/an). */
   solsValue?: number;
-  /** Eau alternative (m³/an). */
   eauValue?: number;
 }
 

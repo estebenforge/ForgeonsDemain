@@ -831,6 +831,10 @@ export class SqliteStore implements DataStore {
   }
   async markNotificationRead() {}
   async markAllNotificationsRead() {}
+  async addMeasureRelation(): Promise<never> {
+    throw new Error("Fonctionnalité réservée au driver PostgreSQL/Prisma.");
+  }
+  async removeMeasureRelation() {}
 }
 
 function mapCitizenBudget(r: Row): CitizenBudget {

@@ -4,25 +4,31 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { setPinnedCitizenBudgetAction } from "@/app/(app)/editeur/[programId]/actions";
+import {
+  formatCo2Tonnes,
+  formatEauMm3,
+  formatEur,
+  formatSignedEur,
+  formatSolsHa,
+} from "@/lib/chiffrage/v2";
 
-export interface CitizenBudgetSummary {
+export interface CitizenBudgetSummaryV2 {
   id: string;
   title: string;
   description?: string;
   ownerId: string;
-  overrideCount: number;
-  budgetSum: number;
-  ecoScore: number;
-  co2Sum: number;
-  solsSum: number;
-  eauSum: number;
-  unite: string;
+  overriddenBudgetCount: number;
+  reclassifiedAxesCount: number;
+  totalMeasures: number;
+  depensesAnnualizedEur: number;
+  recettesAnnualizedEur: number;
+  soldeAnnualizedEur: number;
+  soldeDeltaEur: number;
+  unestimatedCount: number;
+  co2Net: number | null;
+  solsNet: number | null;
+  eauNet: number | null;
   createdAt: string;
-}
-
-function signe(n: number) {
-  const abs = Math.abs(n).toLocaleString("fr-FR", { maximumFractionDigits: 2 });
-  return (n > 0 ? "+ " : n < 0 ? "− " : "") + abs;
 }
 
 export function BudgetTabsClient({
@@ -37,7 +43,7 @@ export function BudgetTabsClient({
   programId: string;
   isOwner: boolean;
   pinnedId: string | null;
-  citizenSummaries: CitizenBudgetSummary[];
+  citizenSummaries: CitizenBudgetSummaryV2[];
   officialContent: ReactNode;
 }) {
   const [activeTab, setActiveTab] = useState<"officiel" | string>("officiel");
@@ -81,7 +87,7 @@ export function BudgetTabsClient({
         {citizenSummaries.length > 0 && (
           <Link
             href={`/programme/${slug}/simuler`}
-            className="ml-auto mb-2 rounded border border-trait bg-creme-100 px-2 py-1 text-xs text-encre-muted hover:bg-creme-200"
+            className="mb-2 ml-auto rounded border border-trait bg-creme-100 px-2 py-1 text-xs text-encre-muted hover:bg-creme-200"
           >
             + Nouvelle simulation
           </Link>
@@ -171,7 +177,7 @@ function CitizenCard({
   onPin,
   onClick,
 }: {
-  summary: CitizenBudgetSummary;
+  summary: CitizenBudgetSummaryV2;
   slug: string;
   isPinned: boolean;
   isOwner: boolean;
@@ -181,7 +187,9 @@ function CitizenCard({
 }) {
   return (
     <div
-      className={`card cursor-pointer p-4 transition-shadow hover:shadow-md ${isPinned ? "border-or-border bg-or-bg/20" : ""}`}
+      className={`card cursor-pointer p-4 transition-shadow hover:shadow-md ${
+        isPinned ? "border-or-border bg-or-bg/20" : ""
+      }`}
       onClick={onClick}
     >
       <div className="flex items-start justify-between gap-2">
@@ -189,14 +197,20 @@ function CitizenCard({
         {isPinned && <span className="shrink-0 text-xs text-or">★ Référence</span>}
       </div>
       {summary.description && (
-        <p className="mt-1 text-xs text-encre-muted line-clamp-2">{summary.description}</p>
+        <p className="mt-1 line-clamp-2 text-xs text-encre-muted">{summary.description}</p>
       )}
       <div className="mt-3 space-y-0.5 text-xs text-encre-ghost">
-        <div>{summary.overrideCount} mesure{summary.overrideCount !== 1 ? "s" : ""} réévaluée{summary.overrideCount !== 1 ? "s" : ""}</div>
-        <div className="font-mono">
-          Σ {signe(summary.budgetSum)} {summary.unite}
+        <div>
+          {summary.overriddenBudgetCount} chiffrage
+          {summary.overriddenBudgetCount > 1 ? "s" : ""} € · {summary.reclassifiedAxesCount}{" "}
+          requalif. Budget Vert
         </div>
-        <div>Score éco : {summary.ecoScore > 0 ? "+" : ""}{summary.ecoScore} pts</div>
+        <div className="font-mono text-encre-soft">
+          Solde : {formatSignedEur(summary.soldeAnnualizedEur)}/an
+        </div>
+        <div className="font-mono">
+          Δ vs officiel : {formatSignedEur(summary.soldeDeltaEur)}/an
+        </div>
       </div>
       <div className="mt-3 flex items-center gap-2">
         <Link
@@ -209,7 +223,10 @@ function CitizenCard({
         {isOwner && (
           <button
             disabled={pinning}
-            onClick={(e) => { e.stopPropagation(); onPin(isPinned ? null : summary.id); }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onPin(isPinned ? null : summary.id);
+            }}
             className={`rounded border px-2 py-1 text-xs transition-colors ${
               isPinned
                 ? "border-or-border bg-or-bg text-or hover:bg-or-bg/60"
@@ -232,7 +249,7 @@ function CitizenDetail({
   pinning,
   onPin,
 }: {
-  summary: CitizenBudgetSummary;
+  summary: CitizenBudgetSummaryV2;
   slug: string;
   isPinned: boolean;
   isOwner: boolean;
@@ -279,50 +296,81 @@ function CitizenDetail({
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {/* Budget */}
+        {/* Équilibre budgétaire simulé */}
         <div className="card p-5">
-          <div className="label mb-3">Budget ({summary.unite}/an)</div>
-          <div className="text-2xl font-semibold tabular-nums">
-            {signe(summary.budgetSum)} {summary.unite}
+          <div className="label mb-3">Solde budgétaire simulé (/an)</div>
+          <div
+            className={`text-2xl font-semibold tabular-nums ${
+              summary.soldeAnnualizedEur < 0
+                ? "text-conteste"
+                : summary.soldeAnnualizedEur > 0
+                  ? "text-capital-biodiv"
+                  : "text-encre"
+            }`}
+          >
+            {formatSignedEur(summary.soldeAnnualizedEur)}
           </div>
-          <p className="mt-2 text-xs text-encre-muted">
-            Somme des mesures réévaluées ({summary.overrideCount} sur X). Les mesures sans
-            réévaluation utilisent le chiffrage officiel.
-          </p>
+          <div className="mt-2 space-y-1 text-xs text-encre-muted">
+            <div>Dépenses : − {formatEur(summary.depensesAnnualizedEur)}/an</div>
+            <div>Recettes : + {formatEur(summary.recettesAnnualizedEur)}/an</div>
+            <div className="font-mono text-encre-soft">
+              Écart vs officiel : {formatSignedEur(summary.soldeDeltaEur)}/an
+            </div>
+          </div>
         </div>
 
-        {/* Score éco */}
+        {/* Couverture & divergences */}
         <div className="card p-5">
-          <div className="label mb-3">Score écologique qualitatif</div>
-          <div className={`text-2xl font-semibold tabular-nums ${
-            summary.ecoScore > 0 ? "text-capital-biodiv" : summary.ecoScore < 0 ? "text-conteste" : "text-encre-muted"
-          }`}>
-            {summary.ecoScore > 0 ? "+" : ""}{summary.ecoScore} pts
-          </div>
-          <p className="mt-2 text-xs text-encre-muted">
-            Notation +++/--- par mesure. Indicatif uniquement.
-          </p>
-        </div>
-
-        {/* Capitaux éco */}
-        <div className="card p-5">
-          <div className="label mb-3">Capitaux écologiques</div>
-          <div className="space-y-1 text-sm">
+          <div className="label mb-3">Divergences vs officiel</div>
+          <div className="space-y-1.5 text-sm text-encre-soft">
             <div className="flex justify-between">
-              <span className="text-encre-muted">CO₂ (t eq/an)</span>
-              <span className="font-mono text-capital-co2">{signe(summary.co2Sum)}</span>
+              <span className="text-encre-muted">Mesures réévaluées (€)</span>
+              <span className="font-mono font-medium">
+                {summary.overriddenBudgetCount} / {summary.totalMeasures}
+              </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-encre-muted">Sols (m²/an)</span>
-              <span className="font-mono text-capital-sols">{signe(summary.solsSum)}</span>
+              <span className="text-encre-muted">Axes Budget Vert requalifiés</span>
+              <span className="font-mono font-medium">{summary.reclassifiedAxesCount}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-encre-muted">Eau (m³/an)</span>
-              <span className="font-mono text-capital-eau">{signe(summary.eauSum)}</span>
+              <span className="text-encre-muted">Restant non chiffrées</span>
+              <span className="font-mono font-medium">{summary.unestimatedCount}</span>
             </div>
           </div>
           <p className="mt-3 text-xs text-encre-muted">
-            Chiffrage citoyen — sans compensation entre capitaux.
+            Toute mesure non modifiée hérite automatiquement du chiffrage officiel.{" "}
+            <Link href={`/programme/${slug}/empreinte`} className="underline">
+              Voir l&apos;impact Budget Vert →
+            </Link>
+          </p>
+        </div>
+
+        {/* Indicateurs physiques séparés */}
+        <div className="card p-5">
+          <div className="label mb-3">Indicateurs physiques (Étage 2)</div>
+          <div className="space-y-1.5 text-sm">
+            <div className="flex justify-between">
+              <span className="text-encre-muted">CO₂eq</span>
+              <span className="font-mono text-capital-co2">
+                {summary.co2Net !== null ? formatCo2Tonnes(summary.co2Net) : "Non quantifié"}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-encre-muted">Sols (mandat)</span>
+              <span className="font-mono text-capital-sols">
+                {summary.solsNet !== null ? formatSolsHa(summary.solsNet) : "Non quantifié"}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-encre-muted">Eau douce</span>
+              <span className="font-mono text-capital-eau">
+                {summary.eauNet !== null ? formatEauMm3(summary.eauNet) : "Non quantifié"}
+              </span>
+            </div>
+          </div>
+          <p className="mt-3 text-xs text-encre-muted">
+            Sans score unique ni compensation entre axes.
           </p>
         </div>
       </div>

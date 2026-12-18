@@ -1,23 +1,31 @@
 import Link from "next/link";
 import { SiteHeader } from "@/components/SiteHeader";
-import { MacroBudgetPanel } from "@/components/MacroBudgetPanel";
-import { BudgetTabsClient } from "@/components/BudgetTabsClient";
-import type { CitizenBudgetSummary } from "@/components/BudgetTabsClient";
-import { MesureCompareClient } from "@/components/MesureCompareClient";
-import type { MeasureForCompare, CitizenForCompare } from "@/components/MesureCompareClient";
+import { BudgetV2Panel } from "@/components/BudgetV2Panel";
+import {
+  BudgetTabsClient,
+  type CitizenBudgetSummaryV2,
+} from "@/components/BudgetTabsClient";
+import {
+  MesureCompareClient,
+  type CitizenForCompare,
+  type MeasureForCompare,
+} from "@/components/MesureCompareClient";
 import { getStore } from "@/lib/db";
 import { requireProgramReadBySlug } from "@/lib/auth/guards";
-import { sumMeasures, DEFAULT_MACRO } from "@/lib/chiffrage/macro";
+import { DEFAULT_MACRO } from "@/lib/chiffrage/macro";
+import {
+  applyCitizenOverlayV2,
+  budgetAnnualizedSignedEur,
+  citizenBudgetToOverlayV2,
+  computeSimulationDiffV2,
+  macroLegacyToV2,
+  programToCostingInputsV2,
+} from "@/lib/chiffrage/v2";
 import { flattenMeasures } from "@/lib/derived";
-import type { EcoRating } from "@/types";
 
 export const dynamic = "force-dynamic";
 
-const ECO_POINTS: Record<EcoRating, number> = {
-  "+++": 3, "++": 2, "+": 1, "n/a": 0, "-": -1, "--": -2, "---": -3,
-};
-
-// Écran 03 — Budget d'ensemble + simulations citoyennes.
+// Écran 03 — Budget d'ensemble v2 (euros normalisés, couverture explicite) + simulations citoyennes.
 export default async function BudgetPage({
   params,
 }: {
@@ -30,45 +38,73 @@ export default async function BudgetPage({
   const citizenBudgets = await store.listCitizenBudgets(program.id);
 
   const isOwner = role === "proprietaire";
-  const naive = sumMeasures(program);
   const macro = program.macroBudget ?? DEFAULT_MACRO;
+  const macroV2 = macroLegacyToV2(macro);
 
-  // Pre-compute citizen budget summaries server-side
+  const officialInputs = programToCostingInputsV2(program);
   const measureContexts = flattenMeasures(program);
-  const measures = measureContexts;
-  const citizenSummaries: CitizenBudgetSummary[] = citizenBudgets.map((cb) => {
-    let budgetSum = 0;
-    let ecoScore = 0;
-    let co2Sum = 0;
-    let solsSum = 0;
-    let eauSum = 0;
-    let overrideCount = 0;
-    for (const mc of measures) {
-      const id = mc.measure.id;
-      const ov = cb.overrides[id];
-      if (ov?.budgetValue !== undefined) {
-        budgetSum += ov.budgetValue;
-        overrideCount++;
-      }
-      if (ov?.ecoRating) ecoScore += ECO_POINTS[ov.ecoRating];
-      co2Sum += ov?.co2Value ?? mc.measure.costing.co2.value ?? 0;
-      solsSum += ov?.solsValue ?? mc.measure.costing.sols.value ?? 0;
-      eauSum += ov?.eauValue ?? mc.measure.costing.eau.value ?? 0;
-    }
+  const contextById = new Map(measureContexts.map((mc) => [mc.measure.id, mc]));
+
+  const unestimatedMeasures = officialInputs
+    .filter((m) => m.budget.status === "non_chiffre")
+    .map((m) => ({
+      id: m.measureId,
+      title: m.title,
+      blocTitle: m.blocTitle,
+    }));
+
+  // Pré-calcul v2 côté serveur de chaque simulation citoyenne (zéro ecoScore)
+  const citizenSummaries: CitizenBudgetSummaryV2[] = citizenBudgets.map((cb) => {
+    const overlay = citizenBudgetToOverlayV2(cb, macro.unite);
+    const applied = applyCitizenOverlayV2(officialInputs, overlay);
+    const diff = computeSimulationDiffV2(officialInputs, overlay, macroV2);
+
     return {
       id: cb.id,
       title: cb.title,
       description: cb.description,
       ownerId: cb.ownerId,
-      overrideCount,
-      budgetSum,
-      ecoScore,
-      co2Sum,
-      solsSum,
-      eauSum,
-      unite: (cb.macro ?? macro).unite,
+      overriddenBudgetCount: applied.overriddenBudgetCount,
+      reclassifiedAxesCount: diff.reclassifiedMeasures.length,
+      totalMeasures: officialInputs.length,
+      depensesAnnualizedEur: diff.simulatedBudget.depenses.annualizedAvgEur,
+      recettesAnnualizedEur: diff.simulatedBudget.recettes.annualizedAvgEur,
+      soldeAnnualizedEur: diff.simulatedBudget.measuresNetBalance.annualizedAvgEur,
+      soldeDeltaEur: diff.budgetDelta.soldeAnnualizedEur,
+      unestimatedCount: diff.simulatedBudget.coverage.unestimatedCount,
+      co2Net: diff.simulatedEmpreinte.physical.co2.netTotal,
+      solsNet: diff.simulatedEmpreinte.physical.sols.netTotal,
+      eauNet: diff.simulatedEmpreinte.physical.eau.netTotal,
       createdAt: cb.createdAt,
     };
+  });
+
+  // Données normalisées v2 pour la comparaison mesure par mesure
+  const measuresForCompare: MeasureForCompare[] = officialInputs.map((m) => {
+    const mc = contextById.get(m.measureId);
+    return {
+      id: m.measureId,
+      title: m.title,
+      group: mc ? `${mc.bloc.title} › ${mc.chapter.title}` : m.blocTitle,
+      budget: budgetAnnualizedSignedEur(m.budget),
+      co2: m.ecologie.physical?.co2TonnesPerYear,
+      sols: m.ecologie.physical?.solsHectares,
+      eau: m.ecologie.physical?.eauMillionM3PerYear,
+    };
+  });
+
+  const citizensForCompare: CitizenForCompare[] = citizenBudgets.map((cb) => {
+    const overlay = citizenBudgetToOverlayV2(cb, macro.unite);
+    const overrides: CitizenForCompare["overrides"] = {};
+    for (const [mId, ov] of Object.entries(overlay.overrides)) {
+      overrides[mId] = {
+        budgetValue: ov.budget ? budgetAnnualizedSignedEur(ov.budget) : undefined,
+        co2Value: ov.physical?.co2TonnesPerYear,
+        solsValue: ov.physical?.solsHectares,
+        eauValue: ov.physical?.eauMillionM3PerYear,
+      };
+    }
+    return { id: cb.id, title: cb.title, overrides };
   });
 
   return (
@@ -86,12 +122,12 @@ export default async function BudgetPage({
             <h1 className="mt-1 flex flex-wrap items-center gap-3 text-2xl font-semibold">
               Budget d&apos;ensemble
               <span className="rounded-full border border-trait bg-creme-100 px-2 py-0.5 text-xs font-normal text-encre-muted">
-                macro-budget — € seulement, jamais l&apos;écologie
+                Chiffrage v2 — € normalisés, jamais fusionnés avec l&apos;écologie
               </span>
             </h1>
           </div>
           <Link href={`/programme/${slug}/empreinte`} className="btn">
-            ↔ Comparer à l&apos;Empreinte écolo
+            ↔ Comparer à l&apos;Empreinte (Budget Vert)
           </Link>
         </div>
 
@@ -102,43 +138,23 @@ export default async function BudgetPage({
           pinnedId={program.pinnedCitizenBudgetId ?? null}
           citizenSummaries={citizenSummaries}
           officialContent={
-            <MacroBudgetPanel
+            <BudgetV2Panel
               slug={slug}
               programId={program.id}
-              naive={naive}
-              initial={macro}
+              measures={officialInputs}
+              initialMacro={macro}
+              unestimatedMeasures={unestimatedMeasures}
             />
           }
         />
 
-        {citizenBudgets.length > 0 && (() => {
-          const measuresForCompare: MeasureForCompare[] = measureContexts.map((mc) => ({
-            id: mc.measure.id,
-            title: mc.measure.title,
-            group: `${mc.bloc.title} › ${mc.chapter.title}`,
-            budget: mc.measure.costing.budget.value,
-            co2: mc.measure.costing.co2.value,
-            sols: mc.measure.costing.sols.value,
-            eau: mc.measure.costing.eau.value,
-          }));
-          const citizensForCompare: CitizenForCompare[] = citizenBudgets.map((cb) => ({
-            id: cb.id,
-            title: cb.title,
-            overrides: Object.fromEntries(
-              Object.entries(cb.overrides).map(([k, v]) => [
-                k,
-                { budgetValue: v.budgetValue, co2Value: v.co2Value, solsValue: v.solsValue, eauValue: v.eauValue },
-              ]),
-            ),
-          }));
-          return (
-            <MesureCompareClient
-              measures={measuresForCompare}
-              citizens={citizensForCompare}
-              defaultCapital="budget"
-            />
-          );
-        })()}
+        {citizensForCompare.length > 0 && (
+          <MesureCompareClient
+            measures={measuresForCompare}
+            citizens={citizensForCompare}
+            defaultCapital="budget"
+          />
+        )}
       </main>
     </>
   );

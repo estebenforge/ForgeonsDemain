@@ -7,7 +7,12 @@ import { ProgramBlocsView } from "@/components/ProgramBlocsView";
 import { StarCount, VerifBadge } from "@/components/ui";
 import { getStore } from "@/lib/db";
 import { requireProgramReadBySlug } from "@/lib/auth/guards";
-import { computeBudget, computeEcologie } from "@/lib/chiffrage";
+import {
+  computeBudgetV2,
+  computeEmpreinteV2,
+  macroLegacyToV2,
+  programToCostingInputsV2,
+} from "@/lib/chiffrage/v2";
 
 export const dynamic = "force-dynamic";
 
@@ -26,15 +31,9 @@ export default async function ProgramPage({
   const openPropositions = propositions.filter(
     (p) => p.state === "proposee" || p.state === "en-revue",
   ).length;
-  const budget = await store.getOfficialCosting(program.id, "budget");
-  const eco = await store.getOfficialCosting(program.id, "ecologie");
-  const solde =
-    budget?.budget !== undefined
-      ? computeBudget(budget.budget.postes, budget.budget.hypotheses).solde
-      : 0;
-  const ecoResult = eco?.ecologie
-    ? computeEcologie(eco.ecologie.postes, eco.methodologyVersion)
-    : null;
+  const officialInputs = programToCostingInputsV2(program);
+  const budgetV2 = computeBudgetV2(officialInputs, macroLegacyToV2(program.macroBudget));
+  const empreinteV2 = computeEmpreinteV2(officialInputs);
 
   return (
     <>
@@ -81,9 +80,11 @@ export default async function ProgramPage({
           pagesNav={<ProgramPagesNav slug={program.slug} />}
           aside={
             <>
-              {ecoResult && (
-                <DoubleChiffrage slug={program.slug} solde={solde} eco={ecoResult} />
-              )}
+              <DoubleChiffrage
+                slug={program.slug}
+                budget={budgetV2}
+                empreinte={empreinteV2}
+              />
               {owner && (
                 <div className="card p-5">
                   <div className="label">Auteur</div>

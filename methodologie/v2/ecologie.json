@@ -1,0 +1,190 @@
+{
+  "version": "v2",
+  "libelle": "Écologie — Grille Budget Vert (6 axes / 9 limites planétaires) + Physique ADEME/CEREMA",
+  "sources": [
+    { "label": "PLF — Rapport sur l'impact environnemental du budget de l'État (Budget Vert)", "url": "https://www.budget.gouv.fr" },
+    { "label": "I4CE — Guide méthodologique du budget vert", "url": "https://www.i4ce.org" },
+    { "label": "Taxonomie UE — Règlement (UE) 2020/852 (art. 9 & DNSH)", "url": "https://eur-lex.europa.eu" },
+    { "label": "Stockholm Resilience Centre — Planetary Boundaries (2023)", "url": "https://www.stockholmresilience.org" },
+    { "label": "ADEME — Base Empreinte", "url": "https://base-empreinte.ademe.fr" },
+    { "label": "CEREMA — Observatoire de l'artificialisation (ZAN)", "url": "https://artificialisation.developpement-durable.gouv.fr" }
+  ],
+  "invariants": {
+    "noSingleScore": true,
+    "noCrossAxisCompensation": true,
+    "noIntraAxisSubtraction": true
+  },
+  "planetaryBoundaries": [
+    { "id": "changement_climatique", "label": "Changement climatique", "status": "depassee" },
+    { "id": "acidification_oceans", "label": "Acidification des océans", "status": "proche_seuil" },
+    { "id": "eau_douce", "label": "Eau douce (bleue & verte)", "status": "depassee" },
+    { "id": "cycles_biogeochimiques", "label": "Cycles biogéochimiques (N/P)", "status": "depassee" },
+    { "id": "entites_nouvelles", "label": "Entités nouvelles (plastiques, PFAS, chimie)", "status": "depassee" },
+    { "id": "aerosols_atmospheriques", "label": "Aérosols atmosphériques", "status": "risque_local" },
+    { "id": "couche_ozone", "label": "Couche d'ozone stratosphérique", "status": "zone_sure" },
+    { "id": "integrite_biosphere", "label": "Intégrité de la biosphère", "status": "depassee" },
+    { "id": "changement_usage_sols", "label": "Changement d'usage des sols", "status": "depassee" }
+  ],
+  "axes": [
+    {
+      "id": "climat_attenuation",
+      "order": 1,
+      "label": "Climat — atténuation (GES)",
+      "shortLabel": "Climat (GES)",
+      "planetaryBoundaryIds": ["changement_climatique", "acidification_oceans"],
+      "physicalIndicator": "co2",
+      "criteria": {
+        "favorable": "Réduit directement les émissions de GES (scopes 1-3) ou augmente durablement les puits de carbone, aligné SNBC.",
+        "defavorable": "Augmente directement les émissions de GES ou subventionne/verrouille des infrastructures fossiles.",
+        "mixte": "Effets GES contradictoires SUR CET AXE ou gain strictement conditionné à des critères non garantis."
+      },
+      "examples": {
+        "favorable": ["Rénovation thermique globale", "Fret ferroviaire", "Sortie des chaudières fioul/gaz"],
+        "mixte": ["Chèque mobilité non ciblé bas-carbone", "Biogaz sans garantie d'intrants durables"],
+        "defavorable": ["Baisse de fiscalité sur les carburants fossiles", "Construction d'autoroutes"]
+      }
+    },
+    {
+      "id": "climat_adaptation",
+      "order": 2,
+      "label": "Adaptation au changement climatique",
+      "shortLabel": "Adaptation",
+      "planetaryBoundaryIds": ["changement_climatique"],
+      "physicalIndicator": null,
+      "criteria": {
+        "favorable": "Réduit durablement la vulnérabilité physique (canicules, sécheresses, inondations, submersion) sans maladaptation.",
+        "defavorable": "Accroît l'exposition aux aléas climatiques ou induit une maladaptation (ex. urbanisation en zone inondable).",
+        "mixte": "Protection court terme avec risque de maladaptation ou dépendance technique."
+      },
+      "examples": {
+        "favorable": ["Îlots de fraîcheur urbains", "Prévention inondations (Fonds Barnier)", "Confort d'été passif écoles/hôpitaux"],
+        "mixte": ["Retenues d'eau sans trajectoire de sobriété"],
+        "defavorable": ["Assouplissement des PPRI en zone inondable"]
+      }
+    },
+    {
+      "id": "eau",
+      "order": 3,
+      "label": "Eau (ressource & qualité)",
+      "shortLabel": "Eau",
+      "planetaryBoundaryIds": ["eau_douce", "cycles_biogeochimiques"],
+      "physicalIndicator": "eau",
+      "criteria": {
+        "favorable": "Réduit les prélèvements nets, répare les fuites réseaux, restaure les zones humides ou réduit les rejets azotés/phosphorés.",
+        "defavorable": "Augmente les prélèvements en bassin tendu ou affaiblit la protection des captages et zones humides.",
+        "mixte": "Stockage ou réutilisation à effet net dépendant du partage local de la ressource."
+      },
+      "examples": {
+        "favorable": ["Plan fuites eau potable", "Tarification progressive de l'eau", "Protection aires de captage"],
+        "mixte": ["Irrigation de précision sans plafond de prélèvement"],
+        "defavorable": ["Assouplissement normes nitrates"]
+      }
+    },
+    {
+      "id": "economie_circulaire",
+      "order": 4,
+      "label": "Économie circulaire, déchets & ressources",
+      "shortLabel": "Circulaire",
+      "planetaryBoundaryIds": ["entites_nouvelles"],
+      "physicalIndicator": null,
+      "criteria": {
+        "favorable": "Réduit l'extraction de matières vierges, allonge la durée de vie (réparation, réemploi) ou réduit les déchets/plastiques.",
+        "defavorable": "Encourage le jetable, l'obsolescence rapide, l'enfouissement ou l'extraction minière non sobre.",
+        "mixte": "Renouvellement anticipé d'équipements encore fonctionnels."
+      },
+      "examples": {
+        "favorable": ["TVA réduite sur la réparation", "Consigne réemploi du verre", "Interdiction plastiques jetables"],
+        "mixte": ["Prime à la casse remplaçant des biens en état"],
+        "defavorable": ["Exonération fiscale sur la mise en décharge"]
+      }
+    },
+    {
+      "id": "pollutions",
+      "order": 5,
+      "label": "Pollutions (air, sols, santé)",
+      "shortLabel": "Pollutions",
+      "planetaryBoundaryIds": ["aerosols_atmospheriques", "entites_nouvelles", "couche_ozone"],
+      "physicalIndicator": null,
+      "criteria": {
+        "favorable": "Réduit directement les polluants de l'air (PM2.5, NOx), pesticides, PFAS, métaux lourds ou substances ozone.",
+        "defavorable": "Augmente les émissions de polluants toxiques ou prolonge des substances dangereuses.",
+        "mixte": "Transfert potentiel de pollution (ex. chauffage biomasse sans filtre performant)."
+      },
+      "examples": {
+        "favorable": ["Interdiction progressive des PFAS", "Sortie des pesticides de synthèse", "Dépollution de friches"],
+        "mixte": ["Chauffage bois individuel sans condition PM2.5"],
+        "defavorable": ["Réautorisation de néonicotinoïdes"]
+      }
+    },
+    {
+      "id": "biodiversite_sols",
+      "order": 6,
+      "label": "Biodiversité & occupation des sols",
+      "shortLabel": "Biodiv. & Sols",
+      "planetaryBoundaryIds": ["integrite_biosphere", "changement_usage_sols"],
+      "physicalIndicator": "sols",
+      "criteria": {
+        "favorable": "Protège/restaure les écosystèmes, trames vertes/bleues, sols vivants, ou réduit l'artificialisation nette (ZAN).",
+        "defavorable": "Artificialise des terres agricoles/naturelles, fragmente les habitats ou intensifie la pression sur le vivant.",
+        "mixte": "Aménagement à emprise foncière compensée localement ou agro-industrie à effets contrastés."
+      },
+      "examples": {
+        "favorable": ["Renaturation de friches / ZAN strict", "Aires marines en protection forte", "Paiements services environnementaux"],
+        "mixte": ["Agrivoltaïsme encadré sur terres dégradées"],
+        "defavorable": ["Artificialisation de terres agricoles", "Parc ENR au sol sur espace naturel (fav. climat, défav. sols)"]
+      }
+    }
+  ],
+  "states": {
+    "favorable":   { "order": 1, "label": "Favorable",   "shortLabel": "Fav.",    "tone": "positive" },
+    "mixte":       { "order": 2, "label": "Mixte",       "shortLabel": "Mixte",   "tone": "mixed" },
+    "neutre":      { "order": 3, "label": "Neutre",      "shortLabel": "Neutre",  "tone": "neutral", "isDefault": true },
+    "defavorable": { "order": 4, "label": "Défavorable", "shortLabel": "Défav.",  "tone": "negative" },
+    "non_evalue":  { "order": 5, "label": "Non évalué",  "shortLabel": "Non év.", "tone": "unknown" }
+  },
+  "decisionGuide": {
+    "ruleCrossAxis": "Ne jamais utiliser 'mixte' pour moyenner deux axes différents. Une centrale PV au sol est 'favorable' sur Climat ET 'defavorable' sur Biodiversité & Sols.",
+    "steps": [
+      {
+        "step": 1,
+        "question": "Cette mesure a-t-elle un effet physique ou comportemental direct et prévisible sur cet axe ?",
+        "ifNo": "neutre",
+        "ifUncertain": "non_evalue",
+        "ifYes": "go_to_step_2"
+      },
+      {
+        "step": 2,
+        "question": "Sur CET AXE UNIQUEMENT, réduit-elle ou augmente-t-elle la pression environnementale ?",
+        "reduces": "favorable",
+        "increases": "defavorable",
+        "contradictory": "mixte"
+      }
+    ]
+  },
+  "physicalIndicators": {
+    "co2": {
+      "field": "co2TonnesPerYear",
+      "axisId": "climat_attenuation",
+      "label": "Émissions de GES (CO₂eq)",
+      "canonicalUnit": "t CO₂eq/an",
+      "programDisplayUnit": "Mt",
+      "signConvention": "< 0 = émissions évitées/séquestrées ; > 0 = émissions supplémentaires"
+    },
+    "sols": {
+      "field": "solsHectares",
+      "axisId": "biodiversite_sols",
+      "label": "Artificialisation / renaturation des sols (mandat)",
+      "canonicalUnit": "ha",
+      "programDisplayUnit": "ha",
+      "signConvention": "< 0 = renaturation / désartificialisation ; > 0 = artificialisation nette"
+    },
+    "eau": {
+      "field": "eauMillionM3PerYear",
+      "axisId": "eau",
+      "label": "Prélèvements d'eau douce",
+      "canonicalUnit": "Mm³/an",
+      "programDisplayUnit": "Mm3",
+      "signConvention": "< 0 = prélèvements évités / économisés ; > 0 = prélèvements supplémentaires"
+    }
+  }
+}

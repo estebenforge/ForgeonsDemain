@@ -9,7 +9,18 @@ import type { Bloc, Chapter, Intention, Measure, PropositionPayload } from "@/ty
 export type MeasurePatch = Partial<
   Pick<
     Measure,
-    "title" | "body" | "status" | "costing" | "smart" | "stars" | "copiedFrom" | "reuses" | "sources"
+    | "title"
+    | "body"
+    | "status"
+    | "costing"
+    | "budgetV2"
+    | "ecologieV2"
+    | "relations"
+    | "smart"
+    | "stars"
+    | "copiedFrom"
+    | "reuses"
+    | "sources"
   >
 >;
 

@@ -1,13 +1,13 @@
 # Roadmap — Forgeons Demain
 
-> Dernière mise à jour : **05/12/2026** — Alignée sur la cible **MVP « Premier Parti Pilote »** et l'audit sécurité/stack.
+> Dernière mise à jour : **18/12/2026** — Alignée sur la cible **MVP « Premier Parti Pilote »** et l'audit sécurité/stack.
 
 ---
 
 ## État actuel (en ligne, pré-lancement protégé)
 
 - Déployé sur le VPS Hostinger via Coolify : `https://forgeonsdemain.inter-sign.com` (protégé par **HTTP Basic Auth Traefik** le temps de la mise à niveau sécurité/MVP, limites `0.5 vCPU` / `384 MiB` / `0 swap`).
-- Prototype fonctionnel en Next.js `15.5.29` / React `19.0.9` / SQLite (`@libsql/client`), avec éditeur arborescent, propositions basiques, simulations citoyennes et historique partiel.
+- Stack en production : Next.js `15.5.29` / React `19.0.9` / **PostgreSQL 18 (`db_politique`) + Prisma 7** derrière `DataStore`, avec organisations & commissions, forum 2 niveaux, votes à seuil, et **Double Chiffrage v2** (Budget normalisé + Budget Vert 6 axes / 9 limites planétaires).
 
 ---
 
@@ -30,11 +30,11 @@ Permettre à un premier parti ou collectif (15–60 personnes en commissions) de
 - [x] **Propositions fiables & vote à seuil** : diff calculé côté serveur (`computePropositionDiff`), règles d'adoption configurables (`COUNT` / `PERCENT`, quorum, durée, `propositionsPolicy`), adoption créant automatiquement une révision append-only.
 - [x] **Notifications** in-app (`/notifications`) ; emails MailerSend prêts à brancher dès ajout des clés env.
 
-### Étape 3 — Double chiffrage crédible (Budget normalisé + Budget Vert)
-- [ ] **Budget structuré** : unités normalisées (correction du bug `k€`/`M€`/`Md€`), nature (`dépense`/`recette`/`redéploiement`), horizon, fourchette, couverture explicite des mesures non chiffrées, liens entre mesures (`financée par`, `dépend de`).
-- [ ] **Écologie en 2 étages (`methodologie/v2/`)** :
-  - Grille **Budget Vert de l'État** (6 axes mappés aux 9 limites planétaires, 5 états non compensables) croisée en **€** et en **nombre de mesures** sur la page Empreinte.
-  - Suppression définitive du score agrégé `ecoScore` et ajout de la quantification physique optionnelle sourcée (CO₂, sols, eau).
+### Étape 3 — Double chiffrage crédible (Budget normalisé + Budget Vert) ✅
+- [x] **Budget structuré (`methodologie/v2/budget.json` + `src/lib/chiffrage/v2/`)** : unités normalisées en euros canoniques (`€`/`k€`/`M€`/`Md€`), nature (`depense`/`recette`/`redeploiement`), horizon (`annuel`/`mandat`/`ponctuel`), fourchette min–max, couverture explicite des mesures `non_chiffre` vs `sans_impact_budgetaire`, liens entre mesures (`financee_par`, `depend_de`, `en_tension_avec`).
+- [x] **Écologie en 2 étages (`methodologie/v2/ecologie.json`)** :
+  - Grille **Budget Vert de l'État** (6 axes mappés aux 9 limites planétaires, 5 états non compensables) croisée en **€** et en **nombre de mesures** sur `/programme/[slug]/empreinte` (fonctionne sur tous les programmes).
+  - Suppression définitive de `ecoScore` et `EcoRating` (`+++/---`), quantification physique optionnelle sourcée (CO₂, sols, eau) avec taux de couverture, et simulations citoyennes v2 avec diff Budget Vert axe par axe.
 
 ### Étape 4 — Publication, Vues de campagne & Ouverture publique
 - [ ] **Versioning complet** : séparation stricte brouillon éditeur vs dernière révision publiée, lien de prévisualisation privée (embargo), sélecteur diff A ↔ B, correction du bug `"vv0.7"` / `nextVersion()`.
