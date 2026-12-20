@@ -7,7 +7,7 @@
 ## État actuel (en ligne, pré-lancement protégé)
 
 - Déployé sur le VPS Hostinger via Coolify : `https://forgeonsdemain.inter-sign.com` (protégé par **HTTP Basic Auth Traefik** le temps de la mise à niveau sécurité/MVP, limites `0.5 vCPU` / `384 MiB` / `0 swap`).
-- Stack en production : Next.js `15.5.29` / React `19.0.9` / **PostgreSQL 18 (`db_politique`) + Prisma 7** derrière `DataStore`, avec organisations & commissions, forum 2 niveaux, votes à seuil, et **Double Chiffrage v2** (Budget normalisé + Budget Vert 6 axes / 9 limites planétaires).
+- Stack en production : **Next.js `16.5.3` (Turbopack)** / **React `19.3.1`** / **PostgreSQL 18 (`db_politique`) + Prisma 7** derrière `DataStore`, avec organisations & commissions, forum 2 niveaux, votes à seuil, **Double Chiffrage v2** (Budget normalisé + Budget Vert 6 axes / 9 limites planétaires), exports, permaliens et attestations v1.
 
 ---
 
@@ -40,7 +40,8 @@ Permettre à un premier parti ou collectif (15–60 personnes en commissions) de
 - [x] **Versioning complet** : séparation stricte brouillon éditeur vs dernière révision publiée (`publishedVersionId` + `?draft=1`), lien de prévisualisation privée sous embargo (`?preview=<token>`, hash SHA-256 + expiration), sélecteur diff A ↔ B (`/versions?from=...&to=...`), normalisation version (fin du bug `"vv0.7"`).
 - [x] **Vues dérivées & Exports** : « Premiers jours » éditable par référence `measureId` avec calcul Double Chiffrage v2 en direct (fin du cumul codé en dur), étoiles & forks complets persistants, export **PDF imprimable** (`/imprimer` + `@media print`) + **Markdown / JSON** (`/api/programme/[slug]/export`), permaliens par mesure (`/mesure/[measureId]`) + OpenGraph.
 - [x] **Attestations d'auditeurs v1** (`/attestations` + fiches mesures), pages de résilience (`error.tsx`, `not-found.tsx`, `loading.tsx`).
-- [ ] **Bascule finale (au feu vert)** : montée majeure **Next.js 16** (optionnelle) et retrait de la HTTP Basic Auth pré-lancement sur Traefik.
+- [x] **Montée majeure Next.js 16** : `next@16.5.3` (Turbopack), `react@19.3.1`, `eslint-config-next@16.5.3` (flat config natif sans `@eslint/eslintrc`).
+- [ ] **Ouverture publique (au feu vert)** : retrait de la HTTP Basic Auth pré-lancement sur Traefik.
 
 ---
 

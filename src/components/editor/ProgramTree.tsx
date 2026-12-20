@@ -46,7 +46,8 @@ export function ProgramTree({
   const toggle = (id: string) =>
     setCollapsed((prev) => {
       const next = new Set(prev);
-      next.has(id) ? next.delete(id) : next.add(id);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
   const isOpen = (id: string) => !collapsed.has(id);
@@ -212,21 +213,29 @@ function Row({
   onToggle?: () => void;
   sortable?: boolean;
 }) {
-  const sort = useSortable({ id: id ?? "__static__", disabled: !sortable });
+  const {
+    setNodeRef,
+    setActivatorNodeRef,
+    attributes,
+    listeners,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: id ?? "__static__", disabled: !sortable });
   const style = sortable
     ? {
-        transform: CSS.Transform.toString(sort.transform),
-        transition: sort.transition,
+        transform: CSS.Transform.toString(transform),
+        transition,
         paddingLeft: depth * 14 + 4,
       }
     : { paddingLeft: depth * 14 + 4 };
 
   return (
     <div
-      ref={sortable ? sort.setNodeRef : undefined}
+      ref={sortable ? setNodeRef : undefined}
       style={style}
       className={`group flex min-w-0 items-center gap-0.5 rounded-md pr-1 ${
-        sortable && sort.isDragging ? "relative z-10 opacity-70 shadow-sm" : ""
+        sortable && isDragging ? "relative z-10 opacity-70 shadow-sm" : ""
       } ${selected ? "bg-creme-300" : "hover:bg-creme-100"}`}
     >
       {hasChildren ? (
@@ -243,9 +252,9 @@ function Row({
 
       {sortable ? (
         <button
-          ref={sort.setActivatorNodeRef}
-          {...sort.attributes}
-          {...sort.listeners}
+          ref={setActivatorNodeRef}
+          {...attributes}
+          {...listeners}
           className="shrink-0 cursor-grab touch-none px-0.5 text-encre-ghost opacity-0 transition-opacity group-hover:opacity-100 active:cursor-grabbing"
           aria-label="Déplacer"
           title="Glisser pour réordonner"

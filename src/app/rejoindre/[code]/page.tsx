@@ -7,6 +7,10 @@ import { acceptInvitationAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
+function isExpiredIso(iso: string): boolean {
+  return new Date(iso).getTime() < new Date().getTime();
+}
+
 export default async function RejoindrePage({
   params,
   searchParams,
@@ -20,12 +24,11 @@ export default async function RejoindrePage({
   const link = await store.getInvitationLinkByCode(code);
   const userId = await currentUserId();
 
-  const now = Date.now();
   const invalidReason = !link || !link.programId
     ? "Ce lien d'invitation n'existe pas."
     : link.revokedAt
       ? "Ce lien d'invitation a été révoqué par l'équipe."
-      : new Date(link.expiresAt).getTime() < now
+      : isExpiredIso(link.expiresAt)
         ? "Ce lien d'invitation a expiré."
         : link.maxUses !== null && link.maxUses !== undefined && link.useCount >= link.maxUses
           ? "Ce lien a atteint son nombre maximal d'utilisations."

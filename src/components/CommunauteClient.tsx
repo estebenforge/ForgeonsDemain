@@ -81,6 +81,7 @@ export function CommunauteClient({
 
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [nowMs] = useState(() => Date.now());
   const [pending, startTransition] = useTransition();
 
   const canAssign = assignableRoles(myRole);
@@ -454,7 +455,7 @@ export function CommunauteClient({
             <div className="divide-y divide-trait rounded-lg border border-trait">
               {links.map((l) => {
                 const revoked = Boolean(l.revokedAt);
-                const expired = new Date(l.expiresAt).getTime() < Date.now();
+                const expired = new Date(l.expiresAt).getTime() < nowMs;
                 return (
                   <div
                     key={l.id}
