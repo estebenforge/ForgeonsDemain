@@ -90,3 +90,28 @@ export async function PATCH(
   const updated = await store.getProgramById(access.program.id);
   return apiJson({ program: updated });
 }
+
+export async function DELETE(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const authRes = await requireApiUser(request);
+  if ("response" in authRes) return authRes.response;
+
+  const { id } = await params;
+  const access = await getApiProgramReadAccess(id, authRes.user);
+  if ("response" in access) return access.response;
+
+  const isOwner =
+    access.role === "proprietaire" ||
+    access.program.ownerId === authRes.user.id;
+  if (!isOwner) {
+    return apiError(
+      "Accès refusé : seul le propriétaire peut supprimer ce programme.",
+      403,
+    );
+  }
+
+  await getStore().deleteProgram(access.program.id);
+  return apiJson({ ok: true, deletedProgramId: access.program.id });
+}

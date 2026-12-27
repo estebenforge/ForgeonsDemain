@@ -10,15 +10,24 @@ import {
   POST as createProgram,
 } from "@/app/api/v1/programs/route";
 import {
+  DELETE as deleteProgram,
   GET as getProgram,
   PATCH as patchProgram,
 } from "@/app/api/v1/programs/[id]/route";
 import { POST as createBloc } from "@/app/api/v1/programs/[id]/blocs/route";
+import { DELETE as deleteBloc } from "@/app/api/v1/programs/[id]/blocs/[blocId]/route";
 import { POST as createChapter } from "@/app/api/v1/programs/[id]/blocs/[blocId]/chapters/route";
 import { POST as createIntention } from "@/app/api/v1/programs/[id]/chapters/[chapterId]/intentions/route";
 import { POST as createMeasure } from "@/app/api/v1/programs/[id]/intentions/[intentionId]/measures/route";
-import { PATCH as patchMeasure } from "@/app/api/v1/programs/[id]/measures/[measureId]/route";
+import {
+  DELETE as deleteMeasure,
+  PATCH as patchMeasure,
+} from "@/app/api/v1/programs/[id]/measures/[measureId]/route";
 import { POST as createProposition } from "@/app/api/v1/programs/[id]/propositions/route";
+import {
+  GET as listVersions,
+  POST as commitVersion,
+} from "@/app/api/v1/programs/[id]/versions/route";
 
 function authReq(url: string, token: string, init?: RequestInit): Request {
   return new Request(url, {
@@ -262,5 +271,70 @@ describe("REST API v1 — Clés API & rédaction de programme", () => {
       "Prêt à taux zéro universel pour la rénovation globale",
     );
     expect(fullJson.chiffrageV2).toBeDefined();
+
+    // 8. Commit version, suppression mesure/bloc, nouveau commit, puis suppression programme
+    const v1Res = await commitVersion(
+      authReq(`http://localhost/api/v1/programs/${program.id}/versions`, ownerTok.rawToken, {
+        method: "POST",
+        body: JSON.stringify({ message: "Snapshot initial" }),
+      }),
+      { params: Promise.resolve({ id: program.id }) },
+    );
+    expect(v1Res.status).toBe(201);
+
+    const delMeasRes = await deleteMeasure(
+      authReq(
+        `http://localhost/api/v1/programs/${program.id}/measures/${measure.id}`,
+        ownerTok.rawToken,
+        { method: "DELETE" },
+      ),
+      { params: Promise.resolve({ id: program.id, measureId: measure.id }) },
+    );
+    expect(delMeasRes.status).toBe(200);
+
+    const delBlocRes = await deleteBloc(
+      authReq(
+        `http://localhost/api/v1/programs/${program.id}/blocs/${bloc.id}`,
+        ownerTok.rawToken,
+        { method: "DELETE" },
+      ),
+      { params: Promise.resolve({ id: program.id, blocId: bloc.id }) },
+    );
+    expect(delBlocRes.status).toBe(200);
+
+    const v2Res = await commitVersion(
+      authReq(`http://localhost/api/v1/programs/${program.id}/versions`, ownerTok.rawToken, {
+        method: "POST",
+        body: JSON.stringify({ message: "Après nettoyage" }),
+      }),
+      { params: Promise.resolve({ id: program.id }) },
+    );
+    expect(v2Res.status).toBe(201);
+
+    const versionsRes = await listVersions(
+      authReq(`http://localhost/api/v1/programs/${program.id}/versions`, ownerTok.rawToken),
+      { params: Promise.resolve({ id: program.id }) },
+    );
+    expect(versionsRes.status).toBe(200);
+    const versionsJson = await versionsRes.json();
+    expect(versionsJson.versions.length).toBeGreaterThanOrEqual(2);
+
+    // Un tiers ne peut pas supprimer le programme
+    const strangerDel = await deleteProgram(
+      authReq(`http://localhost/api/v1/programs/${program.id}`, strangerTok.rawToken, {
+        method: "DELETE",
+      }),
+      { params: Promise.resolve({ id: program.id }) },
+    );
+    expect(strangerDel.status).toBe(404);
+
+    // Le propriétaire peut supprimer le programme
+    const ownerDel = await deleteProgram(
+      authReq(`http://localhost/api/v1/programs/${program.id}`, ownerTok.rawToken, {
+        method: "DELETE",
+      }),
+      { params: Promise.resolve({ id: program.id }) },
+    );
+    expect(ownerDel.status).toBe(200);
   });
 });

@@ -51,3 +51,39 @@ export async function PATCH(
   await getStore().updateMeasure(editAccess.program.id, measureId, parsed.data);
   return apiJson({ ok: true, measureId, updated: parsed.data });
 }
+
+export async function DELETE(
+  request: Request,
+  { params }: { params: Promise<{ id: string; measureId: string }> },
+) {
+  const authRes = await requireApiUser(request);
+  if ("response" in authRes) return authRes.response;
+
+  const { id, measureId } = await params;
+  const readAccess = await getApiProgramReadAccess(id, authRes.user);
+  if ("response" in readAccess) return readAccess.response;
+
+  const blocId = findBlocIdForMeasure(readAccess.program, measureId);
+  if (!blocId) return apiError("Mesure introuvable dans ce programme.", 404);
+
+  const editAccess = await requireApiBlocEditor(id, authRes.user, blocId);
+  if ("response" in editAccess) return editAccess.response;
+
+  const nextBlocs = editAccess.program.blocs.map((b) =>
+    b.id === blocId
+      ? {
+          ...b,
+          chapters: b.chapters.map((c) => ({
+            ...c,
+            intentions: c.intentions.map((i) => ({
+              ...i,
+              keyMeasureId: i.keyMeasureId === measureId ? null : i.keyMeasureId,
+              measures: i.measures.filter((m) => m.id !== measureId),
+            })),
+          })),
+        }
+      : b,
+  );
+  await getStore().replaceBlocs(editAccess.program.id, nextBlocs);
+  return apiJson({ ok: true, deletedMeasureId: measureId });
+}

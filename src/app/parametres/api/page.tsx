@@ -63,11 +63,11 @@ export default async function ApiSettingsPage() {
             <li>GET /api/v1 — Catalogue complet des routes</li>
             <li>GET /api/v1/me — Profil, organisations et programmes accessibles</li>
             <li>GET / POST /api/v1/programs — Lister ou créer un programme (brouillon privé)</li>
-            <li>GET / PATCH /api/v1/programs/:id — Arbre complet, Double Chiffrage v2, titre/avant-propos</li>
-            <li>POST /api/v1/programs/:id/blocs · PATCH .../blocs/:blocId</li>
-            <li>POST /api/v1/programs/:id/blocs/:blocId/chapters · PATCH .../chapters/:chapterId</li>
-            <li>POST /api/v1/programs/:id/chapters/:chapterId/intentions · PATCH .../intentions/:intentionId</li>
-            <li>POST /api/v1/programs/:id/intentions/:intentionId/measures · PATCH .../measures/:measureId</li>
+            <li>GET / PATCH / DELETE /api/v1/programs/:id — Arbre complet, Double Chiffrage v2, édition ou suppression</li>
+            <li>POST /api/v1/programs/:id/blocs · PATCH / DELETE .../blocs/:blocId</li>
+            <li>POST /api/v1/programs/:id/blocs/:blocId/chapters · PATCH / DELETE .../chapters/:chapterId</li>
+            <li>POST /api/v1/programs/:id/chapters/:chapterId/intentions · PATCH / DELETE .../intentions/:intentionId</li>
+            <li>POST /api/v1/programs/:id/intentions/:intentionId/measures · PATCH / DELETE .../measures/:measureId</li>
             <li>GET / POST /api/v1/programs/:id/propositions — Propositions d&apos;amendement</li>
             <li>GET / POST /api/v1/programs/:id/debats — Fils de débat</li>
             <li>GET / POST /api/v1/programs/:id/versions — Enregistrer une version figée</li>
