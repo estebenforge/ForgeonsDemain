@@ -130,4 +130,11 @@ CREATE TABLE IF NOT EXISTS proposition_votes (
   vote           TEXT NOT NULL,  -- oui | non
   PRIMARY KEY (proposition_id, user_id)
 );
+
+CREATE TABLE IF NOT EXISTS verification_tokens (
+  identifier TEXT NOT NULL,
+  token      TEXT NOT NULL UNIQUE,
+  expires    TEXT NOT NULL,
+  PRIMARY KEY (identifier, token)
+);
 `;

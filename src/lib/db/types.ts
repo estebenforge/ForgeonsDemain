@@ -103,6 +103,12 @@ export interface DataStore {
   getUserByEmail(email: string): Promise<User | null>;
   /** Crée ou relie un utilisateur OAuth vérifié (table oauth_accounts + users). */
   upsertOAuthUser(input: OAuthUserInput): Promise<User>;
+  /** Crée ou récupère un utilisateur après vérification d'un lien magique email. */
+  upsertEmailUser(email: string, name?: string): Promise<User>;
+  /** Enregistre un jeton de vérification hashé (SHA-256) pour un identifiant email. */
+  createVerificationToken(identifier: string, tokenHash: string, expires: Date): Promise<void>;
+  /** Consomme atomiquement un jeton valide (non expiré). Retourne true si valide. */
+  consumeVerificationToken(identifier: string, tokenHash: string): Promise<boolean>;
   listUsers(): Promise<User[]>;
 
   /** Rôle d'un utilisateur sur un programme (null s'il n'est pas membre). */

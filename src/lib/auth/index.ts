@@ -5,6 +5,10 @@ import Google from "next-auth/providers/google";
 import type { Provider } from "next-auth/providers";
 import type { Badge } from "@/types";
 import { getStore } from "@/lib/db";
+import {
+  consumeMagicLinkAndGetUser,
+  isMagicLinkEnabled,
+} from "./magic-link";
 
 /**
  * Le provider de démonstration sans mot de passe est STRICTEMENT désactivé en production.
@@ -27,6 +31,25 @@ if (process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET) {
   providers.push(Google);
   oauthProviders.push({ id: "google", name: "Google" });
 }
+
+providers.push(
+  Credentials({
+    id: "magic-link",
+    name: "Lien magique email",
+    credentials: {
+      email: { label: "Email", type: "email" },
+      token: { label: "Jeton", type: "text" },
+    },
+    authorize: async (creds) => {
+      if (!isMagicLinkEnabled()) return null;
+      const email = typeof creds?.email === "string" ? creds.email : "";
+      const token = typeof creds?.token === "string" ? creds.token : "";
+      const user = await consumeMagicLinkAndGetUser({ email, token });
+      if (!user) return null;
+      return { id: user.id, name: user.name, email: user.email, badge: user.badge };
+    },
+  }),
+);
 
 if (isDevAuthEnabled) {
   providers.push(
@@ -55,6 +78,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (account.provider === "dev") {
         return isDevAuthEnabled;
       }
+      if (account.provider === "magic-link") {
+        return isMagicLinkEnabled() && Boolean(user?.id);
+      }
       const email =
         typeof profile?.email === "string"
           ? profile.email
@@ -72,13 +98,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       return true;
     },
     async jwt({ token, user, account, profile }) {
-      if (account?.provider === "dev" && user) {
+      if ((account?.provider === "dev" || account?.provider === "magic-link") && user) {
         token.uid = (user as { id?: string }).id;
         token.badge = (user as { badge?: Badge }).badge ?? "anonyme";
         return token;
       }
 
-      if (account && account.provider !== "dev") {
+      if (account && account.provider !== "dev" && account.provider !== "magic-link") {
         const email =
           typeof profile?.email === "string"
             ? profile.email

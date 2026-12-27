@@ -831,6 +831,79 @@ export class PrismaStore implements DataStore {
     });
   }
 
+  async upsertEmailUser(email: string, name?: string): Promise<User> {
+    const prisma = getPrisma();
+    const normalizedEmail = email.trim().toLowerCase();
+    const now = new Date();
+
+    const existing = await prisma.user.findFirst({
+      where: { email: { equals: normalizedEmail, mode: "insensitive" } },
+    });
+
+    if (existing) {
+      if (!existing.emailVerified) {
+        const updated = await prisma.user.update({
+          where: { id: existing.id },
+          data: { emailVerified: now },
+        });
+        return mapUser(updated);
+      }
+      return mapUser(existing);
+    }
+
+    const displayName =
+      name?.trim() || normalizedEmail.split("@")[0] || "Utilisateur";
+    const created = await prisma.user.create({
+      data: {
+        name: displayName,
+        email: normalizedEmail,
+        emailVerified: now,
+        badge: "anonyme",
+        verified: false,
+      },
+    });
+    return mapUser(created);
+  }
+
+  async createVerificationToken(
+    identifier: string,
+    tokenHash: string,
+    expires: Date,
+  ): Promise<void> {
+    const prisma = getPrisma();
+    const normalized = identifier.trim().toLowerCase();
+    await prisma.$transaction([
+      prisma.verificationToken.deleteMany({
+        where: {
+          OR: [{ identifier: normalized }, { expires: { lt: new Date() } }],
+        },
+      }),
+      prisma.verificationToken.create({
+        data: {
+          identifier: normalized,
+          token: tokenHash,
+          expires,
+        },
+      }),
+    ]);
+  }
+
+  async consumeVerificationToken(
+    identifier: string,
+    tokenHash: string,
+  ): Promise<boolean> {
+    const prisma = getPrisma();
+    const normalized = identifier.trim().toLowerCase();
+    const res = await prisma.verificationToken.deleteMany({
+      where: {
+        identifier: normalized,
+        token: tokenHash,
+        expires: { gt: new Date() },
+      },
+    });
+    return res.count > 0;
+  }
+
   async listUsers(): Promise<User[]> {
     const prisma = getPrisma();
     const rows = await prisma.user.findMany({ orderBy: { createdAt: "asc" } });

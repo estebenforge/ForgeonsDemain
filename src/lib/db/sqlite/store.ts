@@ -321,6 +321,50 @@ export class SqliteStore implements DataStore {
     return { id, name, email, badge: "anonyme", verified: false };
   }
 
+  async upsertEmailUser(email: string, name?: string): Promise<User> {
+    const existing = await this.getUserByEmail(email);
+    if (existing) return existing;
+    const db = await getReadyClient();
+    const id = `u-${crypto.randomUUID().slice(0, 12)}`;
+    const norm = email.trim().toLowerCase();
+    const displayName = name?.trim() || norm.split("@")[0] || "Utilisateur";
+    await db.execute({
+      sql: "INSERT INTO users (id, name, email, badge, verified) VALUES (?, ?, ?, ?, ?)",
+      args: [id, displayName, norm, "anonyme", 0],
+    });
+    return { id, name: displayName, email: norm, badge: "anonyme", verified: false };
+  }
+
+  async createVerificationToken(
+    identifier: string,
+    tokenHash: string,
+    expires: Date,
+  ): Promise<void> {
+    const db = await getReadyClient();
+    const norm = identifier.trim().toLowerCase();
+    await db.execute({
+      sql: "DELETE FROM verification_tokens WHERE identifier = ? OR expires < ?",
+      args: [norm, new Date().toISOString()],
+    });
+    await db.execute({
+      sql: "INSERT INTO verification_tokens (identifier, token, expires) VALUES (?, ?, ?)",
+      args: [norm, tokenHash, expires.toISOString()],
+    });
+  }
+
+  async consumeVerificationToken(
+    identifier: string,
+    tokenHash: string,
+  ): Promise<boolean> {
+    const db = await getReadyClient();
+    const norm = identifier.trim().toLowerCase();
+    const res = await db.execute({
+      sql: "DELETE FROM verification_tokens WHERE identifier = ? AND token = ? AND expires > ?",
+      args: [norm, tokenHash, new Date().toISOString()],
+    });
+    return (res.rowsAffected ?? 0) > 0;
+  }
+
   async listUsers(): Promise<User[]> {
     const db = await getReadyClient();
     const { rows } = await db.execute("SELECT * FROM users");

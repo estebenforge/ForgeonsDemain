@@ -58,6 +58,7 @@ const CITIZEN_BUDGET_MEMBERS: { citizenBudgetId: string; userId: string; role: C
 const PROGRAM_VERSIONS: ProgramVersion[] = [];
 const PROPOSITION_VOTES: PropositionVote[] = [];
 const ORGANIZATIONS: Organization[] = [];
+const VERIFICATION_TOKENS: { identifier: string; tokenHash: string; expires: Date }[] = [];
 const ORGANIZATION_MEMBERS: OrganizationMember[] = [];
 const BLOC_REFERENTS: { blocId: string; userId: string }[] = [];
 const INVITATION_LINKS: InvitationLink[] = [];
@@ -188,6 +189,54 @@ export class MemoryStore implements DataStore {
     };
     USERS.push(created);
     return created;
+  }
+
+  async upsertEmailUser(email: string, name?: string): Promise<User> {
+    const norm = email.trim().toLowerCase();
+    const existing = USERS.find((u) => u.email?.toLowerCase() === norm);
+    if (existing) return existing;
+    const created: User = {
+      id: `u-${crypto.randomUUID().slice(0, 8)}`,
+      name: name?.trim() || norm.split("@")[0] || "Utilisateur",
+      email: norm,
+      badge: "anonyme",
+      verified: false,
+    };
+    USERS.push(created);
+    return created;
+  }
+
+  async createVerificationToken(
+    identifier: string,
+    tokenHash: string,
+    expires: Date,
+  ): Promise<void> {
+    const norm = identifier.trim().toLowerCase();
+    for (let i = VERIFICATION_TOKENS.length - 1; i >= 0; i--) {
+      if (
+        VERIFICATION_TOKENS[i].identifier === norm ||
+        VERIFICATION_TOKENS[i].expires.getTime() < Date.now()
+      ) {
+        VERIFICATION_TOKENS.splice(i, 1);
+      }
+    }
+    VERIFICATION_TOKENS.push({ identifier: norm, tokenHash, expires });
+  }
+
+  async consumeVerificationToken(
+    identifier: string,
+    tokenHash: string,
+  ): Promise<boolean> {
+    const norm = identifier.trim().toLowerCase();
+    const idx = VERIFICATION_TOKENS.findIndex(
+      (t) =>
+        t.identifier === norm &&
+        t.tokenHash === tokenHash &&
+        t.expires.getTime() > Date.now(),
+    );
+    if (idx === -1) return false;
+    VERIFICATION_TOKENS.splice(idx, 1);
+    return true;
   }
 
   async listUsers(): Promise<User[]> {
