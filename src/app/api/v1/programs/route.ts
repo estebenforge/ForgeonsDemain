@@ -1,0 +1,103 @@
+import { z } from "zod";
+import { apiError, apiJson, parseJsonBody, requireApiUser } from "@/lib/api/auth";
+import { getStore } from "@/lib/db";
+import { newProgram } from "@/lib/factories";
+import { flattenMeasures } from "@/lib/derived";
+
+export const dynamic = "force-dynamic";
+
+const createProgramSchema = z.object({
+  title: z.string().trim().min(2).max(200),
+  resume: z.string().trim().max(4000).optional(),
+  avantPropos: z.string().trim().max(20000).optional(),
+  organizationId: z.string().trim().min(1).max(128).nullable().optional(),
+});
+
+export async function GET(request: Request) {
+  const authRes = await requireApiUser(request);
+  if ("response" in authRes) return authRes.response;
+  const { user } = authRes;
+
+  const url = new URL(request.url);
+  const mineOnly = url.searchParams.get("mine") === "1";
+
+  const store = getStore();
+  const allPrograms = await store.listPrograms();
+
+  const items = (
+    await Promise.all(
+      allPrograms.map(async (p) => {
+        const role = await store.getRole(p.id, user.id);
+        const isMember = role !== null || p.ownerId === user.id;
+        if (mineOnly && !isMember) return null;
+        if (p.visibility !== "public" && !isMember) return null;
+
+        return {
+          id: p.id,
+          slug: p.slug,
+          title: p.title,
+          resume: p.resume,
+          visibility: p.visibility,
+          version: p.version,
+          organizationId: p.organizationId ?? null,
+          myRole: role,
+          blocsCount: p.blocs.length,
+          measuresCount: flattenMeasures(p).length,
+          stars: p.stars,
+          forks: p.forks,
+        };
+      }),
+    )
+  ).filter(Boolean);
+
+  return apiJson({ programs: items });
+}
+
+export async function POST(request: Request) {
+  const authRes = await requireApiUser(request);
+  if ("response" in authRes) return authRes.response;
+  const { user } = authRes;
+
+  const parsed = await parseJsonBody(request, createProgramSchema);
+  if (!parsed.ok) return parsed.response;
+
+  const store = getStore();
+  if (parsed.data.organizationId) {
+    const orgRole = await store.getOrganizationRole(
+      parsed.data.organizationId,
+      user.id,
+    );
+    if (!orgRole) {
+      return apiError("Vous n'êtes pas membre de cette organisation.", 403);
+    }
+  }
+
+  const draft = newProgram();
+  draft.ownerId = user.id;
+  draft.title = parsed.data.title;
+  if (parsed.data.resume !== undefined) draft.resume = parsed.data.resume;
+  if (parsed.data.avantPropos !== undefined) {
+    draft.avantPropos = parsed.data.avantPropos;
+  }
+  if (parsed.data.organizationId) {
+    draft.organizationId = parsed.data.organizationId;
+  }
+
+  await store.createProgram(draft, user.id);
+
+  return apiJson(
+    {
+      program: {
+        id: draft.id,
+        slug: draft.slug,
+        title: draft.title,
+        resume: draft.resume,
+        avantPropos: draft.avantPropos,
+        visibility: draft.visibility,
+        version: draft.version,
+        organizationId: draft.organizationId ?? null,
+      },
+    },
+    201,
+  );
+}

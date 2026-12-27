@@ -908,6 +908,16 @@ export class SqliteStore implements DataStore {
     throw new Error("Fonctionnalité réservée au driver PostgreSQL/Prisma.");
   }
   async deleteAttestation() {}
+  async createApiToken(): Promise<never> {
+    throw new Error("Fonctionnalité réservée au driver PostgreSQL/Prisma.");
+  }
+  async listApiTokens() {
+    return [];
+  }
+  async resolveApiTokenUser() {
+    return null;
+  }
+  async revokeApiToken() {}
 }
 
 function mapCitizenBudget(r: Row): CitizenBudget {

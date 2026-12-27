@@ -63,6 +63,17 @@ export interface OAuthUserInput {
   emailVerified: Date | null;
 }
 
+export interface ApiTokenRecord {
+  id: string;
+  userId: string;
+  name: string;
+  prefix: string;
+  lastUsedAt?: string | null;
+  expiresAt?: string | null;
+  revokedAt?: string | null;
+  createdAt: string;
+}
+
 export interface DataStore {
   /** Vérifie la connectivité de la base de données (/api/health). */
   ping(): Promise<boolean>;
@@ -411,4 +422,16 @@ export interface DataStore {
     attestationId: string,
     userId: string,
   ): Promise<void>;
+
+  // ── Jetons API personnels (REST API v1) ───────────────────────────────────
+  createApiToken(input: {
+    userId: string;
+    name: string;
+    prefix: string;
+    tokenHash: string;
+    expiresAt?: Date | null;
+  }): Promise<ApiTokenRecord>;
+  listApiTokens(userId: string): Promise<ApiTokenRecord[]>;
+  resolveApiTokenUser(tokenHash: string): Promise<User | null>;
+  revokeApiToken(tokenId: string, userId: string): Promise<void>;
 }

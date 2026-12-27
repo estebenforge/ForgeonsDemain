@@ -1,0 +1,41 @@
+import { apiJson } from "@/lib/api/auth";
+
+export const dynamic = "force-dynamic";
+
+/** Point d'entrée auto-documenté de l'API REST v1 (pour agents IA & intégrations). */
+export async function GET() {
+  return apiJson({
+    name: "Forgeons Demain REST API",
+    version: "v1",
+    auth: {
+      type: "Bearer",
+      header: "Authorization: Bearer fd_live_...",
+      manageKeysUrl: "/parametres/api",
+    },
+    principles: [
+      "Toutes les écritures modifient le brouillon du programme ou créent des propositions — jamais de publication publique automatique ni d'adoption sans validation humaine.",
+      "Les droits d'une clé API héritent strictement des rôles du compte (propriétaire, collaborateur, référent de bloc, contributeur).",
+      "Le paramètre [id] accepte indifféremment l'identifiant (ex. p-xxxx) ou le slug du programme.",
+    ],
+    endpoints: [
+      { method: "GET", path: "/api/v1/me", description: "Profil utilisateur, organisations et programmes accessibles" },
+      { method: "GET", path: "/api/v1/programs", description: "Lister les programmes accessibles (?mine=1 pour vos programmes uniquement)" },
+      { method: "POST", path: "/api/v1/programs", description: "Créer un nouveau programme (brouillon privé)" },
+      { method: "GET", path: "/api/v1/programs/:id", description: "Lire l'arbre complet, la gouvernance et le Double Chiffrage v2 + Budget Vert" },
+      { method: "PATCH", path: "/api/v1/programs/:id", description: "Modifier titre, résumé ou avant-propos du brouillon" },
+      { method: "POST", path: "/api/v1/programs/:id/blocs", description: "Ajouter un bloc thématique" },
+      { method: "PATCH", path: "/api/v1/programs/:id/blocs/:blocId", description: "Modifier un bloc (titre, intro, sources)" },
+      { method: "POST", path: "/api/v1/programs/:id/blocs/:blocId/chapters", description: "Ajouter un chapitre dans un bloc" },
+      { method: "PATCH", path: "/api/v1/programs/:id/chapters/:chapterId", description: "Modifier un chapitre" },
+      { method: "POST", path: "/api/v1/programs/:id/chapters/:chapterId/intentions", description: "Ajouter une intention dans un chapitre" },
+      { method: "PATCH", path: "/api/v1/programs/:id/intentions/:intentionId", description: "Modifier une intention (titre, sens, mesure clé, sources)" },
+      { method: "POST", path: "/api/v1/programs/:id/intentions/:intentionId/measures", description: "Ajouter une mesure (texte, statut, sources, budgetV2, ecoV2)" },
+      { method: "PATCH", path: "/api/v1/programs/:id/measures/:measureId", description: "Modifier une mesure" },
+      { method: "GET", path: "/api/v1/programs/:id/propositions", description: "Lister les propositions d'amendement" },
+      { method: "POST", path: "/api/v1/programs/:id/propositions", description: "Soumettre une proposition d'amendement (jamais fusionnée automatiquement)" },
+      { method: "GET", path: "/api/v1/programs/:id/debats", description: "Lister les fils de débat" },
+      { method: "POST", path: "/api/v1/programs/:id/debats", description: "Ouvrir un fil de débat (interne ou public)" },
+      { method: "POST", path: "/api/v1/programs/:id/versions", description: "Enregistrer une version figée du brouillon (sans publication automatique)" },
+    ],
+  });
+}

@@ -59,6 +59,17 @@ const PROGRAM_VERSIONS: ProgramVersion[] = [];
 const PROPOSITION_VOTES: PropositionVote[] = [];
 const ORGANIZATIONS: Organization[] = [];
 const VERIFICATION_TOKENS: { identifier: string; tokenHash: string; expires: Date }[] = [];
+const API_TOKENS: {
+  id: string;
+  userId: string;
+  name: string;
+  prefix: string;
+  tokenHash: string;
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}[] = [];
 const ORGANIZATION_MEMBERS: OrganizationMember[] = [];
 const BLOC_REFERENTS: { blocId: string; userId: string }[] = [];
 const INVITATION_LINKS: InvitationLink[] = [];
@@ -1141,5 +1152,66 @@ export class MemoryStore implements DataStore {
       (a) => a.id === attestationId && a.programId === programId && a.auditorId === userId,
     );
     if (idx >= 0) ATTESTATIONS.splice(idx, 1);
+  }
+
+  async createApiToken(input: {
+    userId: string;
+    name: string;
+    prefix: string;
+    tokenHash: string;
+    expiresAt?: Date | null;
+  }) {
+    const rec = {
+      id: `tok-${crypto.randomUUID().slice(0, 8)}`,
+      userId: input.userId,
+      name: input.name,
+      prefix: input.prefix,
+      tokenHash: input.tokenHash,
+      lastUsedAt: null,
+      expiresAt: input.expiresAt?.toISOString() ?? null,
+      revokedAt: null,
+      createdAt: new Date().toISOString(),
+    };
+    API_TOKENS.unshift(rec);
+    return {
+      id: rec.id,
+      userId: rec.userId,
+      name: rec.name,
+      prefix: rec.prefix,
+      lastUsedAt: rec.lastUsedAt,
+      expiresAt: rec.expiresAt,
+      revokedAt: rec.revokedAt,
+      createdAt: rec.createdAt,
+    };
+  }
+
+  async listApiTokens(userId: string) {
+    return API_TOKENS.filter((t) => t.userId === userId).map((t) => ({
+      id: t.id,
+      userId: t.userId,
+      name: t.name,
+      prefix: t.prefix,
+      lastUsedAt: t.lastUsedAt,
+      expiresAt: t.expiresAt,
+      revokedAt: t.revokedAt,
+      createdAt: t.createdAt,
+    }));
+  }
+
+  async resolveApiTokenUser(tokenHash: string): Promise<User | null> {
+    const found = API_TOKENS.find((t) => t.tokenHash === tokenHash);
+    if (!found || found.revokedAt) return null;
+    if (found.expiresAt && new Date(found.expiresAt).getTime() <= Date.now()) {
+      return null;
+    }
+    found.lastUsedAt = new Date().toISOString();
+    return USERS.find((u) => u.id === found.userId) ?? null;
+  }
+
+  async revokeApiToken(tokenId: string, userId: string): Promise<void> {
+    const found = API_TOKENS.find((t) => t.id === tokenId && t.userId === userId);
+    if (found && !found.revokedAt) {
+      found.revokedAt = new Date().toISOString();
+    }
   }
 }

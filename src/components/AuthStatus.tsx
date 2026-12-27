@@ -32,6 +32,9 @@ export function AuthStatus() {
         <Link href="/notifications" className="btn" title="Notifications">
           🔔
         </Link>
+        <Link href="/parametres/api" className="btn" title="Clés API REST">
+          API
+        </Link>
         <span className="hidden items-center gap-1.5 sm:flex">
           <span className="text-encre-soft">{session.user.name}</span>
           {session.user.badge && <VerifBadge badge={session.user.badge} verified />}

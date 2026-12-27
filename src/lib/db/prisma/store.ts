@@ -2925,6 +2925,80 @@ export class PrismaStore implements DataStore {
       },
     });
   }
+
+  // ── Jetons API personnels (REST API v1) ───────────────────────────────────
+
+  async createApiToken(input: {
+    userId: string;
+    name: string;
+    prefix: string;
+    tokenHash: string;
+    expiresAt?: Date | null;
+  }) {
+    const prisma = getPrisma();
+    const row = await prisma.apiToken.create({
+      data: {
+        userId: input.userId,
+        name: input.name,
+        prefix: input.prefix,
+        tokenHash: input.tokenHash,
+        expiresAt: input.expiresAt ?? null,
+      },
+    });
+    return {
+      id: row.id,
+      userId: row.userId,
+      name: row.name,
+      prefix: row.prefix,
+      lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
+      expiresAt: row.expiresAt?.toISOString() ?? null,
+      revokedAt: row.revokedAt?.toISOString() ?? null,
+      createdAt: row.createdAt.toISOString(),
+    };
+  }
+
+  async listApiTokens(userId: string) {
+    const prisma = getPrisma();
+    const rows = await prisma.apiToken.findMany({
+      where: { userId },
+      orderBy: { createdAt: "desc" },
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      userId: row.userId,
+      name: row.name,
+      prefix: row.prefix,
+      lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
+      expiresAt: row.expiresAt?.toISOString() ?? null,
+      revokedAt: row.revokedAt?.toISOString() ?? null,
+      createdAt: row.createdAt.toISOString(),
+    }));
+  }
+
+  async resolveApiTokenUser(tokenHash: string): Promise<User | null> {
+    const prisma = getPrisma();
+    const row = await prisma.apiToken.findUnique({
+      where: { tokenHash },
+      include: { user: true },
+    });
+    if (!row || row.revokedAt) return null;
+    if (row.expiresAt && row.expiresAt.getTime() <= Date.now()) return null;
+
+    // Mise à jour non-bloquante de la date de dernière utilisation
+    prisma.apiToken
+      .update({ where: { id: row.id }, data: { lastUsedAt: new Date() } })
+      .catch(() => {});
+
+    return mapUser(row.user);
+  }
+
+  async revokeApiToken(tokenId: string, userId: string): Promise<void> {
+    const prisma = getPrisma();
+    await prisma.apiToken.updateMany({
+      where: { id: tokenId, userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
 }
 
 // ── Helpers de mapping v2 (Budget structuré & Budget Vert) ──────────────────
