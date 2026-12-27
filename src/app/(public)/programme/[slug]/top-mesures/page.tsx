@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { SiteHeader } from "@/components/SiteHeader";
+import { ProgramPagesNav } from "@/components/ProgramPagesNav";
 import { StarCount } from "@/components/ui";
 import { requireProgramReadBySlug } from "@/lib/auth/guards";
 import { topMeasuresByStars, attesteCount } from "@/lib/derived";
@@ -35,6 +36,10 @@ export default async function TopMesuresPage({
           </span>
         </h1>
 
+        <div className="mt-4">
+          <ProgramPagesNav slug={slug} active="top-mesures" />
+        </div>
+
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <span className="label mr-1">Trier par</span>
           <span className="pill pill-active">★ Étoiles</span>
@@ -67,7 +72,12 @@ export default async function TopMesuresPage({
                   <td className="py-4">
                     <div className="flex items-center gap-2 font-medium">
                       <span className="text-or">{mc.isKey ? "★" : "–"}</span>
-                      {mc.measure.title}
+                      <Link
+                        href={`/programme/${slug}/mesure/${mc.measure.id}`}
+                        className="hover:underline"
+                      >
+                        {mc.measure.title}
+                      </Link>
                     </div>
                     <div className="mt-0.5 text-xs text-encre-muted">
                       Bloc {mc.bloc.title} · Intention « {mc.intention.title} »

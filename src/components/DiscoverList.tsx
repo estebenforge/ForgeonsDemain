@@ -36,7 +36,7 @@ export function DiscoverList({
   newButton,
 }: {
   rows: DiscoverRow[];
-  newButton: ReactNode;
+  newButton?: ReactNode;
 }) {
   const [q, setQ] = useState("");
   const [filtre, setFiltre] = useState<(typeof FILTRES)[number]>("Tous");
@@ -59,21 +59,33 @@ export function DiscoverList({
   return (
     <>
       <div className="card p-6">
-        <div className="flex flex-wrap items-center gap-4">
-          <h1 className="text-xl font-semibold">Forgeons demain !</h1>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <h1 className="text-xl font-semibold">Forgeons demain !</h1>
+            <p className="mt-1 text-sm text-encre-muted">
+              Construisez votre programme en atelier privé, chiffrez-le en euros et sur les
+              6&nbsp;axes du Budget Vert, puis publiez-le de façon transparente et versionnée.
+            </p>
+          </div>
+          {newButton}
+        </div>
+        <div className="mt-4 flex flex-wrap items-center gap-4">
           <div className="relative min-w-[200px] flex-1">
+            <label htmlFor="discover-search" className="sr-only">
+              Rechercher un programme, un parti, une mesure
+            </label>
             <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-encre-ghost">
               ⌕
             </span>
             <input
+              id="discover-search"
+              name="q"
               className="field pl-9"
               placeholder="Rechercher un programme, un parti, une mesure…"
               value={q}
               onChange={(e) => setQ(e.target.value)}
             />
           </div>
-          {/* Bouton « Nouveau programme » = form serveur passé par la page. */}
-          {newButton}
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
           {FILTRES.map((f) => (
@@ -115,10 +127,11 @@ export function DiscoverList({
                   <StarCount n={r.stars} />
                   <span className="text-encre-muted">⑂ {r.forks} forks</span>
                   <span className="text-encre-muted">
-                    solde {r.soldeLabel} · 4 capitaux
+                    solde {r.soldeLabel} · 6 axes Budget Vert
                   </span>
                   <span className="text-encre-ghost">
-                    {r.nbBlocs} blocs · {r.nbMesures} mesures
+                    {r.nbBlocs} bloc{r.nbBlocs > 1 ? "s" : ""} · {r.nbMesures} mesure
+                    {r.nbMesures > 1 ? "s" : ""}
                   </span>
                 </div>
               </div>
@@ -126,9 +139,21 @@ export function DiscoverList({
           </Link>
         ))}
         {filtered.length === 0 && (
-          <div className="card p-6 text-sm text-encre-muted">
-            Aucun programme ne correspond à « {q} »
-            {filtre !== "Tous" ? ` (filtre : ${filtre})` : ""}.
+          <div className="card flex flex-wrap items-center justify-between gap-3 p-6 text-sm text-encre-muted">
+            <span>
+              Aucun programme ne correspond à « {q} »
+              {filtre !== "Tous" ? ` (filtre : ${filtre})` : ""}.
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setQ("");
+                setFiltre("Tous");
+              }}
+              className="btn px-3 py-1.5 text-xs"
+            >
+              Réinitialiser
+            </button>
           </div>
         )}
       </div>

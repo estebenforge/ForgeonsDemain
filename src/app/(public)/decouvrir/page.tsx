@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { SiteHeader } from "@/components/SiteHeader";
 import { StarCount } from "@/components/ui";
 import { DiscoverList, type DiscoverRow } from "@/components/DiscoverList";
@@ -9,7 +10,6 @@ import {
   programToCostingInputsV2,
 } from "@/lib/chiffrage/v2";
 import { flattenMeasures, topMeasuresByStars } from "@/lib/derived";
-import { createProgramAction } from "@/app/actions";
 
 export const dynamic = "force-dynamic";
 
@@ -61,8 +61,8 @@ export default async function DecouvrirPage() {
 
   // « Top mesures » global de la découverte : les plus étoilées, tous programmes.
   const topMeasures = programs
-    .flatMap((p) => topMeasuresByStars(p))
-    .sort((a, b) => b.measure.stars - a.measure.stars)
+    .flatMap((p) => topMeasuresByStars(p).map((mc) => ({ mc, programSlug: p.slug })))
+    .sort((a, b) => b.mc.measure.stars - a.mc.measure.stars)
     .slice(0, 3);
 
   return (
@@ -72,29 +72,24 @@ export default async function DecouvrirPage() {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_320px]">
           {/* Colonne programmes : recherche + liste filtrée (client) */}
           <section>
-            <DiscoverList
-              rows={rows}
-              newButton={
-                <form action={createProgramAction}>
-                  <button type="submit" className="btn btn-primary whitespace-nowrap">
-                    + Nouveau programme
-                  </button>
-                </form>
-              }
-            />
+            <DiscoverList rows={rows} />
           </section>
 
           {/* Colonne top mesures */}
           <aside>
             <div className="label mb-3">Top mesures · les plus étoilées</div>
             <div className="card divide-y divide-trait">
-              {topMeasures.map((mc, i) => (
-                <div key={mc.measure.id} className="flex items-center gap-3 p-4">
+              {topMeasures.map(({ mc, programSlug }, i) => (
+                <Link
+                  key={mc.measure.id}
+                  href={`/programme/${programSlug}/mesure/${mc.measure.id}`}
+                  className="flex items-center gap-3 p-4 transition-colors hover:bg-creme-100/70"
+                >
                   <span className="w-4 text-encre-faint">{i + 1}</span>
                   <span className="text-or">{mc.isKey ? "★" : "–"}</span>
                   <span className="flex-1 text-sm">{mc.measure.title}</span>
                   <StarCount n={mc.measure.stars} />
-                </div>
+                </Link>
               ))}
             </div>
             <p className="mt-2 text-xs text-encre-muted">

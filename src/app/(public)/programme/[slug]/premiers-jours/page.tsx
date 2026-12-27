@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { SiteHeader } from "@/components/SiteHeader";
+import { ProgramPagesNav } from "@/components/ProgramPagesNav";
 import {
   PremiersJoursEditorClient,
   type MeasurePickerOption,
@@ -86,6 +87,10 @@ export default async function PremiersJoursPage({
           <Link href={`/programme/${slug}`} className="btn">
             ← Programme
           </Link>
+        </div>
+
+        <div className="mt-4">
+          <ProgramPagesNav slug={slug} active="premiers-jours" />
         </div>
 
         <div className="mt-6">

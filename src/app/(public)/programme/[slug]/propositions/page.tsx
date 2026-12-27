@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { SiteHeader } from "@/components/SiteHeader";
+import { ProgramPagesNav } from "@/components/ProgramPagesNav";
 import { getStore } from "@/lib/db";
 import { requireProgramReadBySlug } from "@/lib/auth/guards";
 import type { PropositionState, Role } from "@/types";
@@ -83,6 +84,10 @@ export default async function PropositionsListPage({
           <Link href={`/programme/${slug}/proposer`} className="btn btn-primary">
             + Proposer une modification
           </Link>
+        </div>
+
+        <div className="mt-4">
+          <ProgramPagesNav slug={slug} active="propositions" />
         </div>
 
         {/* Propositions actives */}

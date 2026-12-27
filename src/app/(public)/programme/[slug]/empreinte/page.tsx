@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { SiteHeader } from "@/components/SiteHeader";
+import { ProgramPagesNav } from "@/components/ProgramPagesNav";
 import {
   EmpreinteBudgetVertClient,
   type CitizenEmpreinteDiffItem,
@@ -106,6 +107,10 @@ export default async function EmpreintePage({
           <Link href={`/programme/${slug}/budget`} className="btn">
             ↔ Comparer au Budget
           </Link>
+        </div>
+
+        <div className="mt-4">
+          <ProgramPagesNav slug={slug} active="empreinte" />
         </div>
 
         <div className="mt-6">

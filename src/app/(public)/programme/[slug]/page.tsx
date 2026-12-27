@@ -89,18 +89,13 @@ export default async function ProgramPage({
 
   const measureIds = flattenMeasures(displayProgram).map((mc) => mc.measure.id);
 
-  const [owner, propositions, starredProgramIds, starredMeasureIds, attestations] =
+  const [owner, starredProgramIds, starredMeasureIds, attestations] =
     await Promise.all([
       store.getUser(program.ownerId),
-      store.listPropositions(program.id),
       userId ? store.listUserStarredIds(userId, "program", [program.id]) : Promise.resolve([]),
       userId ? store.listUserStarredIds(userId, "measure", measureIds) : Promise.resolve([]),
       store.listAttestations(program.id),
     ]);
-
-  const openPropositions = propositions.filter(
-    (p) => p.state === "proposee" || p.state === "en-revue" || p.state === "en-vote",
-  ).length;
 
   const officialInputs = programToCostingInputsV2(displayProgram);
   const budgetV2 = computeBudgetV2(
@@ -189,9 +184,6 @@ export default async function ProgramPage({
             <ProgramAuthorActions programId={program.id} slug={program.slug} />
             <Link href={`/programme/${program.slug}/proposer`} className="btn">
               ✎ Proposer une modification
-            </Link>
-            <Link href={`/programme/${program.slug}/propositions`} className="btn">
-              Propositions{openPropositions > 0 ? ` · ${openPropositions}` : ""}
             </Link>
             <StarButton
               slug={program.slug}

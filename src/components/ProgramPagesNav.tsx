@@ -9,6 +9,7 @@ const PAGES = [
   { seg: "attestations", label: "Attestations" },
   { seg: "top-mesures", label: "Top mesures" },
   { seg: "premiers-jours", label: "Premiers jours" },
+  { seg: "versions", label: "Versions" },
 ];
 
 export function ProgramPagesNav({

@@ -17,11 +17,10 @@ import { VoteBoutons } from "@/components/VoteBoutons";
 export const dynamic = "force-dynamic";
 
 // Machine à états affichée : proposee → en-revue → en-vote → acceptee / refusee
-const STATES: { key: PropositionState; label: string }[] = [
+const STEPPER_STATES: { key: PropositionState; label: string }[] = [
   { key: "proposee", label: "Proposée" },
+  { key: "en-revue", label: "En revue" },
   { key: "en-vote", label: "En vote" },
-  { key: "acceptee", label: "Acceptée" },
-  { key: "refusee", label: "Refusée" },
 ];
 
 const STATE_STYLE: Record<PropositionState, string> = {
@@ -79,9 +78,10 @@ export default async function PropositionPage({
 
   // Détermine la position de l'état courant dans la machine.
   const statePos = (s: PropositionState) => {
-    if (s === "en-revue") return 0; // legacy : traité comme proposee
-    const idx = STATES.findIndex((x) => x.key === s);
-    return idx;
+    const idx = STEPPER_STATES.findIndex((x) => x.key === s);
+    if (idx !== -1) return idx;
+    if (s === "acceptee" || s === "refusee") return STEPPER_STATES.length;
+    return -1;
   };
   const currentPos = statePos(prop.state);
 
@@ -108,10 +108,10 @@ export default async function PropositionPage({
 
         {/* Machine à états */}
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          {STATES.slice(0, 3).map((s) => {
+          {STEPPER_STATES.map((s) => {
             const pos = statePos(s.key);
-            const active = s.key === prop.state || (s.key === "proposee" && prop.state === "en-revue");
-            const done = !open && pos < currentPos;
+            const active = s.key === prop.state;
+            const done = currentPos > pos;
             return (
               <span key={s.key} className="flex items-center gap-2">
                 <span

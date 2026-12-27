@@ -29,6 +29,9 @@ export function AuthStatus() {
   if (session?.user?.name) {
     return (
       <>
+        <Link href="/notifications" className="btn" title="Notifications">
+          🔔
+        </Link>
         <span className="hidden items-center gap-1.5 sm:flex">
           <span className="text-encre-soft">{session.user.name}</span>
           {session.user.badge && <VerifBadge badge={session.user.badge} verified />}

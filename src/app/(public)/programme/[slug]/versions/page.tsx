@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { SiteHeader } from "@/components/SiteHeader";
+import { ProgramPagesNav } from "@/components/ProgramPagesNav";
 import { getStore } from "@/lib/db";
 import { canEdit, requireProgramReadBySlug } from "@/lib/auth/guards";
 import { diffBlocs, normalizeVersion } from "@/lib/diff";
@@ -86,6 +87,10 @@ export default async function VersionsPage({
           </div>
         </div>
 
+        <div className="mt-4">
+          <ProgramPagesNav slug={slug} active="versions" />
+        </div>
+
         {/* Sélecteur comparateur A ↔ B */}
         {options.length >= 2 && (
           <div className="mt-6">
@@ -121,10 +126,10 @@ export default async function VersionsPage({
 
         {versions.length === 0 && (
           <div className="mt-8 card p-6 text-sm text-encre-muted">
-            <p className="font-medium">Aucune version commitée.</p>
+            <p className="font-medium">Aucune version enregistrée pour le moment.</p>
             <p className="mt-1">
-              Utilisez le bouton « Valider une version » dans l&apos;éditeur pour créer le
-              premier snapshot figé du programme.
+              Utilisez le bouton « Valider une version » dans l&apos;éditeur pour créer la
+              première version figée du programme.
             </p>
           </div>
         )}
@@ -167,7 +172,7 @@ export default async function VersionsPage({
                       )}
                       {i === 0 && !isPublishedRef && (
                         <span className="rounded-full border border-trait bg-creme-100 px-2 py-0.5 text-[10px] text-encre-muted">
-                          Dernier snapshot
+                          Dernière version
                         </span>
                       )}
                     </div>

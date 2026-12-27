@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { SiteHeader } from "@/components/SiteHeader";
+import { ProgramPagesNav } from "@/components/ProgramPagesNav";
 import { BudgetV2Panel } from "@/components/BudgetV2Panel";
 import {
   BudgetTabsClient,
@@ -129,6 +130,10 @@ export default async function BudgetPage({
           <Link href={`/programme/${slug}/empreinte`} className="btn">
             ↔ Comparer à l&apos;Empreinte (Budget Vert)
           </Link>
+        </div>
+
+        <div className="mt-4">
+          <ProgramPagesNav slug={slug} active="budget" />
         </div>
 
         <BudgetTabsClient

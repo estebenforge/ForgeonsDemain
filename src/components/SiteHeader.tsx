@@ -19,9 +19,6 @@ export function SiteHeader() {
           <Link href="/organisations" className="btn">
             Organisations
           </Link>
-          <Link href="/notifications" className="btn" title="Notifications">
-            🔔
-          </Link>
           <form action={createProgramAction}>
             <button type="submit" className="btn">
               + Nouveau programme
