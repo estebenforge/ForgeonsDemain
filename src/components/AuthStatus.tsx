@@ -29,6 +29,9 @@ export function AuthStatus() {
   if (session?.user?.name) {
     return (
       <>
+        <Link href="/mes-programmes" className="btn" title="Mes programmes et brouillons privés">
+          Mes programmes
+        </Link>
         <Link href="/notifications" className="btn" title="Notifications">
           🔔
         </Link>
