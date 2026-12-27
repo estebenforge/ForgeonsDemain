@@ -10,6 +10,7 @@ export async function GET() {
     auth: {
       type: "Bearer",
       header: "Authorization: Bearer fd_live_...",
+      altHeader: "X-API-Key: fd_live_...",
       manageKeysUrl: "/parametres/api",
     },
     principles: [

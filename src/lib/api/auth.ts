@@ -48,11 +48,11 @@ export function apiError(
 export async function authenticateApiRequest(
   request: Request,
 ): Promise<User | null> {
-  const header = request.headers.get("authorization") ?? "";
-  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
-  if (!match) return null;
-  const rawToken = match[1].trim();
-  if (!rawToken.startsWith(API_TOKEN_PREFIX) || rawToken.length < 24) {
+  const authHeader = request.headers.get("authorization") ?? "";
+  const bearerMatch = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+  const xApiKey = request.headers.get("x-api-key")?.trim() ?? "";
+  const rawToken = bearerMatch ? bearerMatch[1].trim() : xApiKey;
+  if (!rawToken || !rawToken.startsWith(API_TOKEN_PREFIX) || rawToken.length < 24) {
     return null;
   }
   const tokenHash = hashApiToken(rawToken);
@@ -66,7 +66,7 @@ export async function requireApiUser(
   if (!user) {
     return {
       response: apiError(
-        "Authentification requise. Fournissez un en-tête Authorization: Bearer fd_live_...",
+        "Authentification requise. Fournissez un en-tête Authorization: Bearer fd_live_... ou X-API-Key: fd_live_...",
         401,
       ),
     };

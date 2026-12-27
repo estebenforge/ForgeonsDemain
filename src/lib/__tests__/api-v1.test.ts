@@ -63,6 +63,17 @@ describe("REST API v1 — Clés API & rédaction de programme", () => {
     const okRes = await getMe(authReq("http://localhost/api/v1/me", tok.rawToken));
     expect(okRes.status).toBe(200);
 
+    // En-tête alternatif X-API-Key (compatible avec HTTP Basic Auth en amont)
+    const xApiKeyRes = await getMe(
+      new Request("http://localhost/api/v1/me", {
+        headers: {
+          Authorization: "Basic dXNlcjpwYXNz",
+          "X-API-Key": tok.rawToken,
+        },
+      }),
+    );
+    expect(xApiKeyRes.status).toBe(200);
+
     await store.revokeApiToken(rec.id, user.id);
     const revokedRes = await getMe(
       authReq("http://localhost/api/v1/me", tok.rawToken),
