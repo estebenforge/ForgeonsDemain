@@ -75,21 +75,7 @@ export async function DELETE(
   const editAccess = await requireApiBlocEditor(id, authRes.user, blocId);
   if ("response" in editAccess) return editAccess.response;
 
-  const nextBlocs = editAccess.program.blocs.map((b) =>
-    b.id === blocId
-      ? {
-          ...b,
-          chapters: b.chapters.map((c) => ({
-            ...c,
-            intentions: c.intentions.map((i) => ({
-              ...i,
-              keyMeasureId: i.keyMeasureId === measureId ? null : i.keyMeasureId,
-              measures: i.measures.filter((m) => m.id !== measureId),
-            })),
-          })),
-        }
-      : b,
-  );
-  await getStore().replaceBlocs(editAccess.program.id, nextBlocs);
+  const deleted = await getStore().deleteMeasure(editAccess.program.id, measureId);
+  if (!deleted) return apiError("Mesure introuvable dans ce programme.", 404);
   return apiJson({ ok: true, deletedMeasureId: measureId });
 }

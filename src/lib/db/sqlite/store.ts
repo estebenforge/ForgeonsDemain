@@ -792,6 +792,94 @@ export class SqliteStore implements DataStore {
     return rows.map(mapVersion);
   }
 
+  async listVersionSummaries(programId: string) {
+    return (await this.listVersions(programId)).map((v) => ({
+      id: v.id,
+      programId: v.programId,
+      version: v.version,
+      isPublished: v.isPublished,
+      message: v.message,
+      createdBy: v.createdBy,
+      createdAt: v.createdAt,
+    }));
+  }
+
+  async deleteBloc(programId: string, blocId: string): Promise<boolean> {
+    const p = await this.getProgramById(programId);
+    if (!p) return false;
+    const next = p.blocs.filter((b) => b.id !== blocId);
+    if (next.length === p.blocs.length) return false;
+    await this.replaceBlocs(programId, next);
+    return true;
+  }
+
+  async deleteChapter(programId: string, chapterId: string): Promise<boolean> {
+    const p = await this.getProgramById(programId);
+    if (!p) return false;
+    let deleted = false;
+    const next = p.blocs.map((b) => {
+      const chs = b.chapters.filter((c) => c.id !== chapterId);
+      if (chs.length < b.chapters.length) deleted = true;
+      return { ...b, chapters: chs };
+    });
+    if (!deleted) return false;
+    await this.replaceBlocs(programId, next);
+    return true;
+  }
+
+  async deleteIntention(programId: string, intentionId: string): Promise<boolean> {
+    const p = await this.getProgramById(programId);
+    if (!p) return false;
+    let deleted = false;
+    const next = p.blocs.map((b) => ({
+      ...b,
+      chapters: b.chapters.map((c) => {
+        const ints = c.intentions.filter((i) => i.id !== intentionId);
+        if (ints.length < c.intentions.length) deleted = true;
+        return { ...c, intentions: ints };
+      }),
+    }));
+    if (!deleted) return false;
+    await this.replaceBlocs(programId, next);
+    return true;
+  }
+
+  async deleteMeasure(programId: string, measureId: string): Promise<boolean> {
+    const p = await this.getProgramById(programId);
+    if (!p) return false;
+    let deleted = false;
+    const next = p.blocs.map((b) => ({
+      ...b,
+      chapters: b.chapters.map((c) => ({
+        ...c,
+        intentions: c.intentions.map((i) => {
+          const ms = i.measures.filter((m) => m.id !== measureId);
+          if (ms.length < i.measures.length) deleted = true;
+          return {
+            ...i,
+            keyMeasureId: i.keyMeasureId === measureId ? null : i.keyMeasureId,
+            measures: ms,
+          };
+        }),
+      })),
+    }));
+    if (!deleted) return false;
+    await this.replaceBlocs(programId, next);
+    return true;
+  }
+
+  async batchUpdateMeasures(
+    programId: string,
+    updates: Array<{ measureId: string; patch: import("../tree-ops").MeasurePatch }>,
+  ): Promise<number> {
+    let count = 0;
+    for (const u of updates) {
+      await this.updateMeasure(programId, u.measureId, u.patch);
+      count++;
+    }
+    return count;
+  }
+
   async getVersion(id: string): Promise<ProgramVersion | null> {
     const db = await getReadyClient();
     const { rows } = await db.execute({

@@ -74,6 +74,11 @@ export interface ApiTokenRecord {
   createdAt: string;
 }
 
+export type ProgramVersionSummary = Omit<
+  ProgramVersion,
+  "blocs" | "avantPropos" | "macroBudget"
+>;
+
 export interface DataStore {
   /** Vérifie la connectivité de la base de données (/api/health). */
   ping(): Promise<boolean>;
@@ -211,6 +216,18 @@ export interface DataStore {
     measure: Measure,
   ): Promise<void>;
 
+  /** Suppressions unitaires atomiques (évite de réécrire tout l'arbre en concurrence). */
+  deleteBloc(programId: string, blocId: string): Promise<boolean>;
+  deleteChapter(programId: string, chapterId: string): Promise<boolean>;
+  deleteIntention(programId: string, intentionId: string): Promise<boolean>;
+  deleteMeasure(programId: string, measureId: string): Promise<boolean>;
+
+  /** Mise à jour transactionnelle en lot de plusieurs mesures (API batch). */
+  batchUpdateMeasures(
+    programId: string,
+    updates: Array<{ measureId: string; patch: MeasurePatch }>,
+  ): Promise<number>;
+
   /**
    * Remplace l'arbre complet d'un programme. Primitive des changements
    * structurels du brouillon par le propriétaire (réordonnancement, déplacement,
@@ -233,6 +250,8 @@ export interface DataStore {
   commitVersion(version: ProgramVersion): Promise<void>;
   /** Liste toutes les versions d'un programme (plus récente en premier). */
   listVersions(programId: string): Promise<ProgramVersion[]>;
+  /** Liste légère des versions (sans charger les gros snapshots JSON en RAM). */
+  listVersionSummaries(programId: string): Promise<ProgramVersionSummary[]>;
   /** Récupère une version spécifique par son id. */
   getVersion(id: string): Promise<ProgramVersion | null>;
 

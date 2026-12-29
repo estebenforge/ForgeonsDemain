@@ -48,13 +48,16 @@ export default async function EditeurPage({
   const nbCapitaux = 6;
 
   return (
-    <Editor
-      program={program}
-      soldeLabel={soldeLabel}
-      nbCapitaux={nbCapitaux}
-      role={role ?? "contributeur"}
-      scopedBlocIds={scopedBlocIds}
-    />
+    <>
+      <SiteHeader />
+      <Editor
+        program={program}
+        soldeLabel={soldeLabel}
+        nbCapitaux={nbCapitaux}
+        role={role ?? "contributeur"}
+        scopedBlocIds={scopedBlocIds}
+      />
+    </>
   );
 }
 

@@ -14,7 +14,6 @@ import type {
   SmartObjective,
   Source,
 } from "@/types";
-import { signOutAction } from "@/app/connexion/actions";
 import {
   addChapterTree,
   addIntentionTree,
@@ -285,95 +284,92 @@ export function Editor({
 
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-10 border-b border-trait bg-surface/90 backdrop-blur">
+      <div className="border-b border-trait bg-creme-50/90">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-5 py-3">
           <div>
-            <div className="flex items-center gap-2">
-              <Link href="/decouvrir" className="text-or" aria-label="Accueil">
-                ⚒
+            <div className="flex flex-wrap items-center gap-2 text-xs text-encre-muted">
+              <Link href="/mes-programmes" className="hover:text-encre hover:underline">
+                Mes programmes
               </Link>
-              <button
-                onClick={() => setSelection({ kind: "programme" })}
-                className="font-semibold hover:underline"
-                title="Réglages du programme (renommer, visibilité)"
+              <span>/</span>
+              <span className="font-medium text-encre">Éditeur</span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                  visibility === "prive"
+                    ? "bg-creme-200 text-encre-soft"
+                    : "bg-verifie/15 text-verifie"
+                }`}
               >
-                Programme — {prog.title}
-              </button>
+                {visibility === "prive" ? "🔒 Brouillon privé" : "🌐 Public"}
+              </span>
+              <span className="rounded-full border border-trait px-2 py-0.5 font-mono text-[11px] text-encre">
+                Brouillon v{prog.version}
+              </span>
+              {prog.publishedVersionId && (
+                <Link
+                  href={`/programme/${prog.slug}`}
+                  className="rounded-full border border-verifie/40 bg-verifie/10 px-2 py-0.5 text-[11px] text-verifie hover:underline"
+                >
+                  ◎ Voir version publiée
+                </Link>
+              )}
               {saveBadge && (
-                <span className="rounded-full border border-trait bg-creme-100 px-2 py-0.5 text-xs text-encre-muted">
+                <span className="rounded-full border border-trait bg-surface px-2 py-0.5 text-[11px] text-encre-muted">
                   {saveBadge}
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-2 text-xs text-encre-muted">
-              <span>brouillon</span>
-              <span className="font-mono font-medium text-encre">v{prog.version}</span>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => setSelection({ kind: "programme" })}
+                className="text-left text-base font-semibold hover:underline"
+                title="Réglages du programme (renommer, visibilité, gouvernance)"
+              >
+                {prog.title}
+              </button>
               <Link
                 href={`/programme/${prog.slug}/versions`}
-                className="hover:underline"
-                target="_blank"
-                rel="noreferrer"
+                className="text-xs text-encre-muted hover:text-encre hover:underline"
               >
-                Historique →
+                Historique &amp; diff →
               </Link>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               onClick={() => setShowCommit((v) => !v)}
-              className={`btn px-3 py-1.5 text-sm ${showCommit ? "border-encre bg-encre text-creme-50" : ""}`}
-              title="Valider une version (snapshot)"
+              className={`btn px-3 py-1.5 text-xs font-medium ${showCommit ? "border-encre bg-encre text-creme-50" : "btn-primary"}`}
+              title="Enregistrer une révision figée du brouillon"
             >
               ✓ Valider une version
             </button>
-            <div className="flex overflow-hidden rounded-full border border-trait text-sm">
-              <button
-                onClick={() => saveProgram({ visibility: "prive" })}
-                className={`px-3 py-1.5 ${visibility === "prive" ? "bg-encre text-creme-50" : "text-encre-soft"}`}
-              >
-                Privé
-              </button>
-              <button
-                onClick={() => saveProgram({ visibility: "public" })}
-                className={`px-3 py-1.5 ${visibility === "public" ? "bg-encre text-creme-50" : "text-encre-soft"}`}
-              >
-                Public
-              </button>
-            </div>
             <Link
               href={`/programme/${prog.slug}/budget`}
-              className="rounded-full border border-trait bg-creme-100 px-3 py-1.5 text-sm hover:border-encre-muted"
+              className="rounded-full border border-trait bg-surface px-2.5 py-1.5 text-xs hover:border-encre-muted"
             >
-              Solde € <b>{soldeLabel}</b> ›
+              Budget <b>{soldeLabel}</b>
             </Link>
             <Link
               href={`/programme/${prog.slug}/empreinte`}
-              className="rounded-full border border-trait bg-creme-100 px-3 py-1.5 text-sm hover:border-encre-muted"
+              className="rounded-full border border-trait bg-surface px-2.5 py-1.5 text-xs hover:border-encre-muted"
             >
-              Empreinte <b>{nbCapitaux} capitaux</b> ›
-            </Link>
-            <Link href={`/programme/${prog.slug}/debats`} className="btn px-3 py-1.5 text-sm">
-              Débats
+              Écologie <b>{nbCapitaux} axes</b>
             </Link>
             {(role === "proprietaire" || role === "collaborateur" || role === "moderateur") && (
-              <Link href={`/editeur/${prog.id}/communaute`} className="btn px-3 py-1.5 text-sm">
-                Communauté
+              <Link href={`/editeur/${prog.id}/communaute`} className="btn px-2.5 py-1.5 text-xs">
+                👥 Équipe &amp; Blocs
               </Link>
             )}
-            <Link href={`/programme/${prog.slug}`} className="btn">
-              Aperçu public
+            <Link href={`/programme/${prog.slug}?draft=1`} className="btn px-2.5 py-1.5 text-xs">
+              👁 Aperçu brouillon
             </Link>
-            <span className="hidden rounded-full border border-verifie-border bg-verifie-bg px-2 py-1 text-xs text-verifie sm:inline">
+            <span className="hidden rounded-full border border-verifie-border bg-verifie-bg px-2 py-1 text-[11px] text-verifie sm:inline">
               {role}
             </span>
-            <form action={signOutAction}>
-              <button className="btn" type="submit">
-                Se déconnecter
-              </button>
-            </form>
           </div>
         </div>
-      </header>
+      </div>
 
       {showCommit && (
         <div className="border-b border-trait bg-creme-50 px-5 py-4">

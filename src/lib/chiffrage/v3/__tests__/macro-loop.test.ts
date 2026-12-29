@@ -1,0 +1,125 @@
+import { describe, expect, it } from "vitest";
+import {
+  computeMacroLoopV3,
+  defaultMacroParamsV3,
+  macroLoopToCsv,
+} from "../macro-loop";
+import type { MeasureCostingInputV2 } from "../../v2/types";
+
+const Md = 1_000_000_000;
+
+function mkMeasure(
+  id: string,
+  title: string,
+  budget: MeasureCostingInputV2["budget"],
+): MeasureCostingInputV2 {
+  return {
+    measureId: id,
+    title,
+    blocId: "b-1",
+    blocTitle: "Économie",
+    budget,
+    ecologie: { axes: {} },
+  };
+}
+
+describe("Bouclage macroéconomique v3 (déterministe)", () => {
+  it("reproduit la trajectoire tendancielle sans mesures", () => {
+    const res = computeMacroLoopV3([]);
+    expect(res.years).toHaveLength(5);
+    expect(res.staticAvgAnnualBalanceEur).toBe(0);
+    expect(res.endYear.dettePctPib).toBeCloseTo(res.endYear.baselineDettePctPib, 1);
+  });
+
+  it("distingue l'investissement public (multiplicateur élevé) d'une opération de bilan (multiplicateur ~0)", () => {
+    const inv = computeMacroLoopV3([
+      mkMeasure("m-1", "Plan rail", {
+        status: "chiffre",
+        kind: "depense",
+        amountEur: 20 * Md,
+        displayUnit: "Md€",
+        horizon: "annuel",
+        macroChannel: "investissement_public",
+        sphere: "etat",
+        rampUp: "immediat",
+      }),
+    ]);
+    const bilan = computeMacroLoopV3([
+      mkMeasure("m-2", "Rachat autoroutes", {
+        status: "chiffre",
+        kind: "depense",
+        amountEur: 20 * Md,
+        displayUnit: "Md€",
+        horizon: "annuel",
+        macroChannel: "operation_bilan",
+        sphere: "etat",
+        rampUp: "immediat",
+      }),
+    ]);
+
+    expect(inv.years[0].croissanceReellePct).toBeGreaterThan(
+      bilan.years[0].croissanceReellePct,
+    );
+    expect(inv.years[0].effetRetourFiscalEur).toBeGreaterThan(
+      bilan.years[0].effetRetourFiscalEur,
+    );
+    expect(bilan.actifsPublicsCumulesEur).toBe(100 * Md);
+  });
+
+  it("détecte la falaise post-quinquennat et la règle d'or des collectivités", () => {
+    const res = computeMacroLoopV3([
+      mkMeasure("m-1", "Garde champêtre par commune", {
+        status: "chiffre",
+        kind: "depense",
+        amountEur: 3 * Md,
+        displayUnit: "Md€",
+        horizon: "annuel",
+        macroChannel: "consommation_publique",
+        sphere: "collectivites",
+        rampUp: "progressif_5ans",
+      }),
+      mkMeasure("m-2", "Taxe douanière charbon", {
+        status: "chiffre",
+        kind: "recette",
+        amountEur: 30 * Md,
+        displayUnit: "Md€",
+        horizon: "annuel",
+        macroChannel: "fiscalite_consommation_douanes",
+        sphere: "etat",
+        rampUp: "erosion_assiette",
+      }),
+    ]);
+
+    const coll = res.bySphere.find((s) => s.sphere === "collectivites");
+    expect(coll?.goldenRuleWarning).toBe(true);
+    expect(res.postMandatCliffEur).toBeLessThan(-10 * Md);
+    expect(res.alerts.some((a) => a.id === "collectivites-golden-rule")).toBe(true);
+    expect(res.alerts.some((a) => a.id === "post-mandat-cliff")).toBe(true);
+  });
+
+  it("applique les chocs de régime (tension vs standard) et exporte un CSV valide", () => {
+    const m = mkMeasure("m-1", "Plan investissement", {
+      status: "chiffre",
+      kind: "depense",
+      amountEur: 25 * Md,
+      minEur: 15 * Md,
+      maxEur: 35 * Md,
+      displayUnit: "Md€",
+      horizon: "annuel",
+      macroChannel: "investissement_public",
+    });
+
+    const std = computeMacroLoopV3([m], defaultMacroParamsV3("standard"));
+    const tens = computeMacroLoopV3([m], defaultMacroParamsV3("tension"));
+
+    expect(tens.endYear.deltaChargeInteretsEur).toBeGreaterThan(
+      std.endYear.deltaChargeInteretsEur,
+    );
+    expect(tens.endYear.dettePctPib).toBeGreaterThan(std.endYear.dettePctPib);
+
+    const csv = macroLoopToCsv(std);
+    const lines = csv.split("\n");
+    expect(lines).toHaveLength(6); // header + 5 années
+    expect(lines[1].startsWith("2027;")).toBe(true);
+  });
+});

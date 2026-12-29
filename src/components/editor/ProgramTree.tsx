@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   DndContext,
   PointerSensor,
@@ -18,12 +18,29 @@ import {
 } from "@dnd-kit/sortable";
 import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { CSS } from "@dnd-kit/utilities";
-import type { Bloc, Program } from "@/types";
+import type { Bloc, MeasureStatus, Program } from "@/types";
 import { chainIds, clearProvenanceOn, moveNode } from "@/lib/db/tree-ops";
 import type { Selection } from "./Editor";
 
-// Arborescence : pliable, tronquée (rien ne déborde), et réordonnable par
-// glisser-déposer entre frères (poignée dédiée ⠿, la sélection reste au clic).
+function buildInitialCollapsed(blocs: Bloc[]): Set<string> {
+  let count = 0;
+  for (const b of blocs) {
+    for (const c of b.chapters) {
+      for (const i of c.intentions) count += i.measures.length;
+    }
+  }
+  // Sur les gros programmes (> 25 mesures), replier tous les blocs par défaut
+  // pour une navigation instantanée et fluide.
+  if (count <= 25) return new Set();
+  const s = new Set<string>();
+  for (const b of blocs) {
+    s.add(b.id);
+    for (const c of b.chapters) s.add(c.id);
+  }
+  return s;
+}
+
+// Arborescence : pliable, filtrable, tronquée et réordonnable par glisser-déposer.
 export function ProgramTree({
   program,
   selection,
@@ -35,7 +52,62 @@ export function ProgramTree({
   onSelect: (s: Selection) => void;
   onReorder: (blocs: Bloc[]) => void;
 }) {
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [collapsed, setCollapsed] = useState<Set<string>>(() =>
+    buildInitialCollapsed(program.blocs),
+  );
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | MeasureStatus>("all");
+
+  const filteredBlocs = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q && statusFilter === "all") return program.blocs;
+    return program.blocs
+      .map((bloc) => {
+        const blocMatch = q ? bloc.title.toLowerCase().includes(q) : false;
+        const chapters = bloc.chapters
+          .map((chap) => {
+            const chapMatch = q ? chap.title.toLowerCase().includes(q) : false;
+            const intentions = chap.intentions
+              .map((intent) => {
+                const intMatch = q ? intent.title.toLowerCase().includes(q) : false;
+                const measures = intent.measures.filter((m) => {
+                  if (statusFilter !== "all" && (m.status ?? "idee") !== statusFilter) {
+                    return false;
+                  }
+                  if (!q || blocMatch || chapMatch || intMatch) return true;
+                  return m.title.toLowerCase().includes(q);
+                });
+                if (measures.length === 0 && (statusFilter !== "all" || !intMatch)) {
+                  return null;
+                }
+                return { ...intent, measures };
+              })
+              .filter((x): x is NonNullable<typeof x> => x !== null);
+            if (intentions.length === 0 && (statusFilter !== "all" || !chapMatch)) {
+              return null;
+            }
+            return { ...chap, intentions };
+          })
+          .filter((x): x is NonNullable<typeof x> => x !== null);
+        if (chapters.length === 0 && (statusFilter !== "all" || !blocMatch)) {
+          return null;
+        }
+        return { ...bloc, chapters };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+  }, [program.blocs, query, statusFilter]);
+
+  const isFiltering = query.trim().length > 0 || statusFilter !== "all";
+  const collapseAll = () => {
+    const s = new Set<string>();
+    for (const b of program.blocs) {
+      s.add(b.id);
+      for (const c of b.chapters) s.add(c.id);
+    }
+    setCollapsed(s);
+  };
+  const expandAll = () => setCollapsed(new Set());
+
   const sensors = useSensors(
     // Petite distance d'activation : un clic simple sélectionne, un vrai
     // glissement (>4px) déclenche le drag.
@@ -50,7 +122,7 @@ export function ProgramTree({
       else next.add(id);
       return next;
     });
-  const isOpen = (id: string) => !collapsed.has(id);
+  const isOpen = (id: string) => isFiltering || !collapsed.has(id);
 
   const isSel = (kind: Selection["kind"], id?: string) =>
     selection.kind === kind &&
@@ -77,6 +149,49 @@ export function ProgramTree({
       onDragEnd={handleDragEnd}
       modifiers={[restrictToVerticalAxis]}
     >
+      <div className="mb-2 space-y-1.5 border-b border-trait pb-2">
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Filtrer blocs, mesures…"
+          className="w-full rounded border border-trait bg-creme-50 px-2.5 py-1 text-xs focus:border-encre focus:outline-none"
+        />
+        <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as "all" | MeasureStatus)}
+            className="rounded border border-trait bg-surface px-1.5 py-0.5 text-[11px] text-encre-soft"
+            aria-label="Filtrer par statut"
+          >
+            <option value="all">Tous statuts</option>
+            <option value="a_chiffrer">À chiffrer</option>
+            <option value="relecture">En relecture</option>
+            <option value="redaction">En rédaction</option>
+            <option value="validee">Validées</option>
+            <option value="idee">Idées</option>
+          </select>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={collapseAll}
+              className="rounded border border-trait px-1.5 py-0.5 text-[10px] text-encre-muted hover:text-encre"
+              title="Tout replier"
+            >
+              Replier
+            </button>
+            <button
+              type="button"
+              onClick={expandAll}
+              className="rounded border border-trait px-1.5 py-0.5 text-[10px] text-encre-muted hover:text-encre"
+              title="Tout déplier"
+            >
+              Déplier
+            </button>
+          </div>
+        </div>
+      </div>
+
       <div className="space-y-0.5 overflow-hidden">
         <Row
           depth={0}
@@ -88,10 +203,10 @@ export function ProgramTree({
         />
 
         <SortableContext
-          items={program.blocs.map((b) => b.id)}
+          items={filteredBlocs.map((b) => b.id)}
           strategy={verticalListSortingStrategy}
         >
-          {program.blocs.map((bloc) => (
+          {filteredBlocs.map((bloc) => (
             <div key={bloc.id}>
               <Row
                 id={bloc.id}

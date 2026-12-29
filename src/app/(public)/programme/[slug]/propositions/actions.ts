@@ -8,6 +8,7 @@ import { canReadProgram, currentUserId, requireAuth, roleFor } from "@/lib/auth/
 import { applyPropositionPayload } from "@/lib/db/tree-ops";
 import { nextVersion } from "@/lib/diff";
 import { computePropositionDiff } from "@/lib/proposition-diff";
+import { ANTI_SPAM_QUOTAS, checkRateLimit } from "@/lib/rate-limit";
 import { voteValueSchema } from "@/lib/validation";
 import { evaluateVoteStatus } from "@/lib/votes";
 import type { PropositionKind, PropositionPayload, PropositionState, Role, VoteValue } from "@/types";
@@ -59,6 +60,17 @@ export async function createPropositionAction(input: {
     !access.role
   ) {
     throw new Error("Les propositions sur ce programme sont réservées aux membres.");
+  }
+
+  // Quota anti-spam / anti-raid par compte
+  const quota = access.role
+    ? ANTI_SPAM_QUOTAS.propositionMember
+    : ANTI_SPAM_QUOTAS.propositionPublic;
+  const rl = checkRateLimit(`prop:${program.id}:${uid}`, quota.max, quota.windowMs);
+  if (!rl.allowed) {
+    throw new Error(
+      `Limite anti-spam atteinte (${quota.max} propositions/heure). Réessayez dans ${Math.ceil(rl.retryAfterSeconds / 60)} min.`,
+    );
   }
 
   // Diff et libellé calculés STRICTEMENT côté serveur (empêche tout spoofing client)

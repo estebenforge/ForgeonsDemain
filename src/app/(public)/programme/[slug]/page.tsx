@@ -122,34 +122,46 @@ export default async function ProgramPage({
           </div>
         )}
 
-        {/* Bandeau brouillon vs version publiée pour les éditeurs */}
-        {isEditor && program.publishedVersionId && (
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-card border border-trait bg-creme-100 px-4 py-2.5 text-xs text-encre-soft">
-            {wantsDraft ? (
-              <>
-                <span>
-                  Vous visualisez le <b>brouillon éditeur</b> (v{normalizeVersion(program.version)}
-                  ). Le public voit actuellement la version publiée figée.
+        {/* Bandeau de pilotage Brouillon vs Publié pour les éditeurs */}
+        {isEditor && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-card border border-trait bg-creme-100 px-4 py-2.5 text-xs text-encre-soft">
+            <div className="flex flex-wrap items-center gap-2">
+              {program.publishedVersionId ? (
+                <div className="inline-flex overflow-hidden rounded-full border border-trait bg-surface">
+                  <Link
+                    href={`/programme/${program.slug}`}
+                    className={`px-3 py-1 font-medium ${
+                      !wantsDraft ? "bg-encre text-creme-50" : "text-encre-soft hover:text-encre"
+                    }`}
+                  >
+                    ◎ Publiée (v{normalizeVersion(publishedSnapshot?.version ?? program.version)})
+                  </Link>
+                  <Link
+                    href={`/programme/${program.slug}?draft=1`}
+                    className={`px-3 py-1 font-medium ${
+                      wantsDraft ? "bg-encre text-creme-50" : "text-encre-soft hover:text-encre"
+                    }`}
+                  >
+                    ✎ Brouillon (v{normalizeVersion(program.version)})
+                  </Link>
+                </div>
+              ) : (
+                <span className="rounded-full bg-creme-200 px-2.5 py-1 font-medium text-encre">
+                  🔒 Brouillon privé · v{normalizeVersion(program.version)} (non publié)
                 </span>
-                <Link href={`/programme/${program.slug}`} className="underline hover:text-encre">
-                  Voir la version publiée →
-                </Link>
-              </>
-            ) : (
-              <>
-                <span>
-                  Affichage de la <b>version publiée</b> (v
-                  {normalizeVersion(displayProgram.version)}). Vos modifications en cours dans
-                  l&apos;éditeur restent séparées jusqu&apos;à la prochaine publication.
-                </span>
-                <Link
-                  href={`/programme/${program.slug}?draft=1`}
-                  className="underline hover:text-encre"
-                >
-                  Prévisualiser le brouillon →
-                </Link>
-              </>
-            )}
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link href={`/editeur/${program.id}`} className="btn btn-primary px-2.5 py-1 text-xs">
+                ✎ Ouvrir l&apos;éditeur
+              </Link>
+              <Link href={`/editeur/${program.id}/communaute`} className="btn px-2.5 py-1 text-xs">
+                👥 Équipe &amp; Blocs
+              </Link>
+              <Link href={`/programme/${program.slug}/versions`} className="btn px-2.5 py-1 text-xs">
+                Versions &amp; Publier
+              </Link>
+            </div>
           </div>
         )}
 

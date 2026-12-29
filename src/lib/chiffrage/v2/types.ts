@@ -10,6 +10,28 @@ export type BudgetKind = (typeof BUDGET_KINDS)[number];
 export const BUDGET_HORIZONS = ["annuel", "mandat", "ponctuel"] as const;
 export type BudgetHorizon = (typeof BUDGET_HORIZONS)[number];
 
+export const MACRO_CHANNELS = [
+  "investissement_public",
+  "consommation_publique",
+  "transferts_modestes",
+  "fiscalite_patrimoine",
+  "fiscalite_consommation_douanes",
+  "fiscalite_production_travail",
+  "operation_bilan",
+] as const;
+export type MacroChannel = (typeof MACRO_CHANNELS)[number];
+
+export const PUBLIC_SPHERES = ["etat", "secu", "collectivites"] as const;
+export type PublicSphere = (typeof PUBLIC_SPHERES)[number];
+
+export const RAMP_UP_PROFILES = [
+  "immediat",
+  "progressif_3ans",
+  "progressif_5ans",
+  "erosion_assiette",
+] as const;
+export type RampUpProfile = (typeof RAMP_UP_PROFILES)[number];
+
 export type YearOffset = 1 | 2 | 3 | 4 | 5;
 
 export const BUDGET_VERT_AXES = [
@@ -61,6 +83,12 @@ export type MeasureBudgetV2 =
       horizon: BudgetHorizon;
       /** Utilisé uniquement si horizon === "ponctuel" (défaut : 1). */
       yearOffset?: YearOffset;
+      /** Canal macroéconomique (bouclage v3 : multiplicateurs différenciés). */
+      macroChannel?: MacroChannel;
+      /** Sphère d'administration publique (État, Sécu, Collectivités). */
+      sphere?: PublicSphere;
+      /** Profil de montée en charge ou d'érosion d'assiette sur 5 ans. */
+      rampUp?: RampUpProfile;
       note?: string;
     };
 
@@ -163,6 +191,9 @@ export const measureBudgetV2Schema = z
         z.literal(4),
         z.literal(5),
       ]).optional(),
+      macroChannel: z.enum(MACRO_CHANNELS).optional(),
+      sphere: z.enum(PUBLIC_SPHERES).optional(),
+      rampUp: z.enum(RAMP_UP_PROFILES).optional(),
       note: z.string().trim().max(1000).optional(),
     }),
   ])

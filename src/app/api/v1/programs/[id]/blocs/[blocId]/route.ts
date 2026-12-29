@@ -51,11 +51,7 @@ export async function DELETE(
   const access = await requireApiProgramEditor(id, authRes.user);
   if ("response" in access) return access.response;
 
-  if (!access.program.blocs.some((b) => b.id === blocId)) {
-    return apiError("Bloc introuvable dans ce programme.", 404);
-  }
-
-  const nextBlocs = access.program.blocs.filter((b) => b.id !== blocId);
-  await getStore().replaceBlocs(access.program.id, nextBlocs);
+  const deleted = await getStore().deleteBloc(access.program.id, blocId);
+  if (!deleted) return apiError("Bloc introuvable dans ce programme.", 404);
   return apiJson({ ok: true, deletedBlocId: blocId });
 }

@@ -27,7 +27,11 @@ export async function GET(
   const access = await getApiProgramReadAccess(id, authRes.user);
   if ("response" in access) return access.response;
 
-  const versions = await getStore().listVersions(access.program.id);
+  const url = new URL(request.url);
+  const includeSnapshots = url.searchParams.get("includeSnapshots") === "1";
+  const versions = includeSnapshots
+    ? await getStore().listVersions(access.program.id)
+    : await getStore().listVersionSummaries(access.program.id);
   return apiJson({ versions });
 }
 

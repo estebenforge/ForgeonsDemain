@@ -26,7 +26,8 @@ export default async function VersionsPage({
 
   const store = getStore();
   const { program, role } = await requireProgramReadBySlug(slug, preview);
-  const versions = await store.listVersions(program.id);
+  // Liste légère des métadonnées (ne charge pas tous les gros snapshots JSON en RAM)
+  const versions = await store.listVersionSummaries(program.id);
   const editorCanPublish = canEdit(role);
 
   const options: VersionOption[] = [
@@ -39,9 +40,29 @@ export default async function VersionsPage({
     })),
   ];
 
+  // Ne charger les snapshots complets QUE pour les versions réellement diffées
+  const neededIds = new Set<string>();
+  if (versions[0]) neededIds.add(versions[0].id);
+  if (fromParam && fromParam !== "draft") neededIds.add(fromParam);
+  if (toParam && toParam !== "draft") neededIds.add(toParam);
+  if (diffParam && diffParam !== "draft") {
+    const idx = versions.findIndex((v) => v.id === diffParam);
+    if (idx >= 0) {
+      neededIds.add(versions[idx].id);
+      if (versions[idx + 1]) neededIds.add(versions[idx + 1].id);
+    }
+  }
+  const loadedMap = new Map<string, import("@/types").ProgramVersion>();
+  await Promise.all(
+    [...neededIds].map(async (vid) => {
+      const full = await store.getVersion(vid);
+      if (full) loadedMap.set(vid, full);
+    }),
+  );
+
   const resolveBlocs = (id: string) => {
     if (id === "draft") return { label: "Brouillon éditeur", blocs: program.blocs };
-    const found = versions.find((v) => v.id === id);
+    const found = loadedMap.get(id);
     if (!found) return null;
     return { label: `v${normalizeVersion(found.version)}`, blocs: found.blocs };
   };
@@ -135,12 +156,12 @@ export default async function VersionsPage({
         )}
 
         {/* Brouillon vs dernière version */}
-        {versions.length > 0 && (
+        {versions.length > 0 && loadedMap.get(versions[0].id) && (
           <div className="mt-6">
             <DraftVsLatest
               slug={slug}
               draftBlocs={program.blocs}
-              latestVersion={versions[0]}
+              latestVersion={loadedMap.get(versions[0].id)!}
               expanded={diffParam === "draft"}
             />
           </div>
@@ -151,7 +172,9 @@ export default async function VersionsPage({
           {versions.map((v, i) => {
             const prev = versions[i + 1];
             const isExpanded = diffParam === v.id;
-            const diff = prev ? diffBlocs(prev.blocs, v.blocs) : null;
+            const fullCur = isExpanded ? loadedMap.get(v.id) : undefined;
+            const fullPrev = isExpanded && prev ? loadedMap.get(prev.id) : undefined;
+            const diff = fullCur && fullPrev ? diffBlocs(fullPrev.blocs, fullCur.blocs) : null;
             const isPublishedRef = program.publishedVersionId === v.id;
 
             return (
@@ -198,18 +221,12 @@ export default async function VersionsPage({
                     >
                       Voir cette version
                     </Link>
-                    {diff && (
+                    {prev && (
                       <Link
                         href={`/programme/${slug}/versions?diff=${isExpanded ? "" : v.id}`}
                         className={`btn px-3 py-1.5 text-xs ${isExpanded ? "border-encre bg-encre text-creme-50" : ""}`}
                       >
                         {isExpanded ? "Masquer diff" : "Voir diff"}
-                        {!isExpanded &&
-                          diff.stats.modified + diff.stats.added + diff.stats.removed > 0 && (
-                            <span className="ml-1.5 rounded-full bg-encre-ghost/20 px-1.5 py-0.5 text-[10px]">
-                              {diff.stats.added + diff.stats.removed + diff.stats.modified}
-                            </span>
-                          )}
                       </Link>
                     )}
                     {!prev && (

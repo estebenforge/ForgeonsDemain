@@ -2,6 +2,7 @@ import Link from "next/link";
 import { SiteHeader } from "@/components/SiteHeader";
 import { ProgramPagesNav } from "@/components/ProgramPagesNav";
 import { BudgetV2Panel } from "@/components/BudgetV2Panel";
+import { MacroLoopV3Panel } from "@/components/MacroLoopV3Panel";
 import {
   BudgetTabsClient,
   type CitizenBudgetSummaryV2,
@@ -44,6 +45,7 @@ export default async function BudgetPage({
 
   const officialInputs = programToCostingInputsV2(program);
   const measureContexts = flattenMeasures(program);
+  const allRelations = measureContexts.flatMap((mc) => mc.measure.relations ?? []);
   const contextById = new Map(measureContexts.map((mc) => [mc.measure.id, mc]));
 
   const unestimatedMeasures = officialInputs
@@ -143,13 +145,20 @@ export default async function BudgetPage({
           pinnedId={program.pinnedCitizenBudgetId ?? null}
           citizenSummaries={citizenSummaries}
           officialContent={
-            <BudgetV2Panel
-              slug={slug}
-              programId={program.id}
-              measures={officialInputs}
-              initialMacro={macro}
-              unestimatedMeasures={unestimatedMeasures}
-            />
+            <div className="space-y-6">
+              <MacroLoopV3Panel
+                programTitle={program.title}
+                inputs={officialInputs}
+                relations={allRelations}
+              />
+              <BudgetV2Panel
+                slug={slug}
+                programId={program.id}
+                measures={officialInputs}
+                initialMacro={macro}
+                unestimatedMeasures={unestimatedMeasures}
+              />
+            </div>
           }
         />
 

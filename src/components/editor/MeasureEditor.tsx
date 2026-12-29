@@ -16,6 +16,9 @@ import {
   BUDGET_HORIZONS,
   BUDGET_KINDS,
   BUDGET_VERT_STATES,
+  MACRO_CHANNELS,
+  PUBLIC_SPHERES,
+  RAMP_UP_PROFILES,
   formatEur,
   fromCanonicalEur,
   parseLegacyBudgetDisplay,
@@ -26,10 +29,13 @@ import {
   type BudgetKind,
   type BudgetVertAxisId,
   type BudgetVertState,
+  type MacroChannel,
   type MeasureBudgetV2,
   type MeasureEcologyV2,
   type MeasureRelationItem,
   type MeasureRelationType,
+  type PublicSphere,
+  type RampUpProfile,
   type YearOffset,
 } from "@/lib/chiffrage/v2";
 import { IndicatifTag, StarCount } from "@/components/ui";
@@ -194,6 +200,9 @@ export function MeasureEditor({
     displayUnit?: BudgetDisplayUnit;
     horizon?: BudgetHorizon;
     yearOffset?: YearOffset;
+    macroChannel?: MacroChannel | "";
+    sphere?: PublicSphere | "";
+    rampUp?: RampUpProfile | "";
     amountStr?: string;
     minStr?: string;
     maxStr?: string;
@@ -226,6 +235,25 @@ export function MeasureEditor({
     const minEur = parsedMin !== undefined ? toCanonicalEur(parsedMin, nextUnit) : undefined;
     const maxEur = parsedMax !== undefined ? toCanonicalEur(parsedMax, nextUnit) : undefined;
 
+    const nextChannel =
+      patch.macroChannel !== undefined
+        ? patch.macroChannel || undefined
+        : "macroChannel" in cur
+          ? cur.macroChannel
+          : undefined;
+    const nextSphere =
+      patch.sphere !== undefined
+        ? patch.sphere || undefined
+        : "sphere" in cur
+          ? cur.sphere
+          : undefined;
+    const nextRampUp =
+      patch.rampUp !== undefined
+        ? patch.rampUp || undefined
+        : "rampUp" in cur
+          ? cur.rampUp
+          : undefined;
+
     const next: MeasureBudgetV2 = {
       status: "chiffre",
       kind: patch.kind ?? cur.kind,
@@ -237,6 +265,10 @@ export function MeasureEditor({
       ...(patch.horizon === "ponctuel" || (!patch.horizon && cur.horizon === "ponctuel")
         ? { yearOffset: patch.yearOffset ?? cur.yearOffset ?? 1 }
         : {}),
+      ...(nextChannel ? { macroChannel: nextChannel } : {}),
+      ...(nextSphere ? { sphere: nextSphere } : {}),
+      ...(nextRampUp ? { rampUp: nextRampUp } : {}),
+      ...("note" in cur && cur.note ? { note: cur.note } : {}),
     };
     setBudgetV2(next);
     onChange({
@@ -606,6 +638,71 @@ export function MeasureEditor({
                 ))}
               </div>
             )}
+
+            {/* Niveau 1 — Bouclage macroéconomique v3 (3 sélecteurs compacts optionnels) */}
+            <div className="grid grid-cols-1 gap-2 rounded-lg border border-trait/80 bg-creme-50 p-2.5 sm:grid-cols-3">
+              <div>
+                <div className="label mb-1">Canal macro (v3)</div>
+                <select
+                  className="field text-xs"
+                  value={budgetV2.macroChannel ?? ""}
+                  onChange={(e) =>
+                    updateBudgetChiffre({
+                      macroChannel: e.target.value as MacroChannel | "",
+                    })
+                  }
+                >
+                  <option value="">Auto (selon nature)</option>
+                  {MACRO_CHANNELS.map((ch) => (
+                    <option key={ch} value={ch}>
+                      {ch.replaceAll("_", " ")}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <div className="label mb-1">Sphère publique</div>
+                <select
+                  className="field text-xs"
+                  value={budgetV2.sphere ?? ""}
+                  onChange={(e) =>
+                    updateBudgetChiffre({
+                      sphere: e.target.value as PublicSphere | "",
+                    })
+                  }
+                >
+                  <option value="">Auto (État / Sécu / Local)</option>
+                  {PUBLIC_SPHERES.map((sp) => (
+                    <option key={sp} value={sp}>
+                      {sp === "etat"
+                        ? "État"
+                        : sp === "secu"
+                          ? "Sécurité sociale"
+                          : "Collectivités locales"}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <div className="label mb-1">Montée en charge</div>
+                <select
+                  className="field text-xs"
+                  value={budgetV2.rampUp ?? ""}
+                  onChange={(e) =>
+                    updateBudgetChiffre({
+                      rampUp: e.target.value as RampUpProfile | "",
+                    })
+                  }
+                >
+                  <option value="">Immédiat (défaut)</option>
+                  {RAMP_UP_PROFILES.map((rp) => (
+                    <option key={rp} value={rp}>
+                      {rp.replaceAll("_", " ")}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-trait bg-creme-100 px-3 py-2 text-xs">
               <span>

@@ -1193,7 +1193,16 @@ export class PrismaStore implements DataStore {
           ...(patch.title !== undefined ? { title: patch.title } : {}),
           ...(patch.body !== undefined ? { body: patch.body } : {}),
           ...(patch.status !== undefined ? { status: patch.status } : {}),
-          ...(nextCosting ? { legacyCosting: toJsonInput(nextCosting) } : {}),
+          ...((() => {
+            const merged = mergeLegacyWithMacroV3(
+              current.legacyCosting,
+              nextCosting,
+              patch.budgetV2,
+            );
+            return merged !== undefined
+              ? { legacyCosting: toJsonInput(merged) }
+              : {};
+          })()),
           ...(patch.budgetV2 !== undefined ? toDbBudgetColumns(patch.budgetV2) : {}),
           ...(patch.ecologieV2 !== undefined
             ? toDbPhysicalColumns(patch.ecologieV2.physical)
@@ -1591,6 +1600,146 @@ export class PrismaStore implements DataStore {
         },
       });
     });
+  }
+
+  async listVersionSummaries(programId: string) {
+    const prisma = getPrisma();
+    const rows = await prisma.programVersion.findMany({
+      where: { programId },
+      orderBy: { versionNumber: "desc" },
+      select: {
+        id: true,
+        programId: true,
+        label: true,
+        isPublished: true,
+        commitMessage: true,
+        createdById: true,
+        createdAt: true,
+      },
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      programId: r.programId,
+      version: normalizeVersionLabel(r.label),
+      isPublished: r.isPublished,
+      message: r.commitMessage ?? "",
+      createdBy: r.createdById,
+      createdAt: r.createdAt.toISOString(),
+    }));
+  }
+
+  async deleteBloc(programId: string, blocId: string): Promise<boolean> {
+    const prisma = getPrisma();
+    const res = await prisma.bloc.deleteMany({
+      where: { id: blocId, programId },
+    });
+    return res.count > 0;
+  }
+
+  async deleteChapter(programId: string, chapterId: string): Promise<boolean> {
+    const prisma = getPrisma();
+    const res = await prisma.chapter.deleteMany({
+      where: { id: chapterId, bloc: { programId } },
+    });
+    return res.count > 0;
+  }
+
+  async deleteIntention(programId: string, intentionId: string): Promise<boolean> {
+    const prisma = getPrisma();
+    const res = await prisma.intention.deleteMany({
+      where: { id: intentionId, chapter: { bloc: { programId } } },
+    });
+    return res.count > 0;
+  }
+
+  async deleteMeasure(programId: string, measureId: string): Promise<boolean> {
+    const prisma = getPrisma();
+    const res = await prisma.$transaction(async (tx) => {
+      await tx.intention.updateMany({
+        where: { keyMeasureId: measureId, chapter: { bloc: { programId } } },
+        data: { keyMeasureId: null },
+      });
+      return tx.measure.deleteMany({
+        where: { id: measureId, intention: { chapter: { bloc: { programId } } } },
+      });
+    });
+    return res.count > 0;
+  }
+
+  async batchUpdateMeasures(
+    programId: string,
+    updates: Array<{ measureId: string; patch: MeasurePatch }>,
+  ): Promise<number> {
+    if (updates.length === 0) return 0;
+    const prisma = getPrisma();
+    const ids = updates.map((u) => u.measureId);
+    const existing = await prisma.measure.findMany({
+      where: {
+        id: { in: ids },
+        intention: { chapter: { bloc: { programId } } },
+      },
+      select: { id: true, legacyCosting: true },
+    });
+    const byId = new Map(existing.map((e) => [e.id, e]));
+    let updatedCount = 0;
+
+    await prisma.$transaction(
+      async (tx) => {
+        for (const { measureId, patch } of updates) {
+          const cur = byId.get(measureId);
+          if (!cur) continue;
+          const mergedLegacy = mergeLegacyWithMacroV3(
+            cur.legacyCosting,
+            patch.costing,
+            patch.budgetV2,
+          );
+          await tx.measure.update({
+            where: { id: measureId },
+            data: {
+              ...(patch.title !== undefined ? { title: patch.title } : {}),
+              ...(patch.body !== undefined ? { body: patch.body } : {}),
+              ...(patch.status !== undefined ? { status: patch.status } : {}),
+              ...(mergedLegacy !== undefined
+                ? { legacyCosting: toJsonInput(mergedLegacy) }
+                : {}),
+              ...(patch.budgetV2 !== undefined
+                ? toDbBudgetColumns(patch.budgetV2)
+                : {}),
+              ...(patch.ecologieV2 !== undefined
+                ? toDbPhysicalColumns(patch.ecologieV2.physical)
+                : {}),
+              ...(patch.sources !== undefined
+                ? { sources: toJsonInput(patch.sources) }
+                : {}),
+              revision: { increment: 1 },
+            },
+          });
+          if (patch.ecologieV2 !== undefined) {
+            await tx.measureEcoAssessment.deleteMany({ where: { measureId } });
+            const ecoRows = BUDGET_VERT_AXES.map((axis) => {
+              const q = patch.ecologieV2?.axes[axis];
+              if (!q || (q.state === "neutre" && !q.justification && !q.sourceUrl)) {
+                return null;
+              }
+              return {
+                measureId,
+                axis,
+                state: q.state,
+                justification: q.justification ?? null,
+                sourceUrl: q.sourceUrl ?? null,
+                methodologyVersion: "v2",
+              };
+            }).filter((r): r is NonNullable<typeof r> => r !== null);
+            if (ecoRows.length > 0) {
+              await tx.measureEcoAssessment.createMany({ data: ecoRows });
+            }
+          }
+          updatedCount++;
+        }
+      },
+      { timeout: 60_000 },
+    );
+    return updatedCount;
   }
 
   async listVersions(programId: string): Promise<ProgramVersion[]> {
@@ -3047,6 +3196,38 @@ function toDbPhysicalColumns(p?: PhysicalEcologyV2) {
   };
 }
 
+function mergeLegacyWithMacroV3(
+  existingLegacy: unknown,
+  nextCosting: Partial<IndicativeCosting> | undefined,
+  budgetV2: MeasureBudgetV2 | undefined,
+): Record<string, unknown> | undefined {
+  const hasMacroV3 =
+    budgetV2?.status === "chiffre" &&
+    (budgetV2.macroChannel !== undefined ||
+      budgetV2.sphere !== undefined ||
+      budgetV2.rampUp !== undefined);
+  if (!nextCosting && budgetV2 === undefined) return undefined;
+  const base =
+    (existingLegacy && typeof existingLegacy === "object"
+      ? { ...(existingLegacy as Record<string, unknown>) }
+      : { ...DEFAULT_COSTING }) as Record<string, unknown>;
+  if (nextCosting) {
+    Object.assign(base, nextCosting);
+  }
+  if (budgetV2 !== undefined) {
+    if (hasMacroV3 && budgetV2.status === "chiffre") {
+      base._macroV3 = {
+        ...(budgetV2.macroChannel ? { macroChannel: budgetV2.macroChannel } : {}),
+        ...(budgetV2.sphere ? { sphere: budgetV2.sphere } : {}),
+        ...(budgetV2.rampUp ? { rampUp: budgetV2.rampUp } : {}),
+      };
+    } else {
+      delete base._macroV3;
+    }
+  }
+  return base;
+}
+
 function mapDbMeasureBudgetV2(m: {
   budgetStatus: string;
   budgetAmountEur: Prisma.Decimal | null;
@@ -3057,10 +3238,21 @@ function mapDbMeasureBudgetV2(m: {
   budgetHorizon: string | null;
   budgetYearOffset: number | null;
   budgetNote: string | null;
+  legacyCosting?: unknown;
 }): MeasureBudgetV2 | undefined {
   if (m.budgetStatus === "chiffre" && m.budgetAmountEur !== null) {
     const amountEur = toNum(m.budgetAmountEur);
     if (amountEur === undefined) return undefined;
+    const rawMacro =
+      m.legacyCosting &&
+      typeof m.legacyCosting === "object" &&
+      "_macroV3" in (m.legacyCosting as Record<string, unknown>)
+        ? ((m.legacyCosting as Record<string, unknown>)._macroV3 as {
+            macroChannel?: import("@/lib/chiffrage/v2/types").MacroChannel;
+            sphere?: import("@/lib/chiffrage/v2/types").PublicSphere;
+            rampUp?: import("@/lib/chiffrage/v2/types").RampUpProfile;
+          } | null)
+        : null;
     return {
       status: "chiffre",
       kind: (m.budgetKind as BudgetKind) ?? "depense",
@@ -3070,6 +3262,9 @@ function mapDbMeasureBudgetV2(m: {
       displayUnit: fromDbBudgetUnit(m.budgetDisplayUnit),
       horizon: (m.budgetHorizon as BudgetHorizon) ?? "annuel",
       ...(m.budgetYearOffset ? { yearOffset: m.budgetYearOffset as YearOffset } : {}),
+      ...(rawMacro?.macroChannel ? { macroChannel: rawMacro.macroChannel } : {}),
+      ...(rawMacro?.sphere ? { sphere: rawMacro.sphere } : {}),
+      ...(rawMacro?.rampUp ? { rampUp: rawMacro.rampUp } : {}),
       ...(m.budgetNote ? { note: m.budgetNote } : {}),
     };
   }

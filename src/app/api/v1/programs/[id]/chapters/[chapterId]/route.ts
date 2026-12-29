@@ -60,11 +60,7 @@ export async function DELETE(
   const editAccess = await requireApiBlocEditor(id, authRes.user, blocId);
   if ("response" in editAccess) return editAccess.response;
 
-  const nextBlocs = editAccess.program.blocs.map((b) =>
-    b.id === blocId
-      ? { ...b, chapters: b.chapters.filter((c) => c.id !== chapterId) }
-      : b,
-  );
-  await getStore().replaceBlocs(editAccess.program.id, nextBlocs);
+  const deleted = await getStore().deleteChapter(editAccess.program.id, chapterId);
+  if (!deleted) return apiError("Chapitre introuvable dans ce programme.", 404);
   return apiJson({ ok: true, deletedChapterId: chapterId });
 }

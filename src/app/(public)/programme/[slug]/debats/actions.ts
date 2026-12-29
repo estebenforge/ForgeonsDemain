@@ -10,6 +10,7 @@ import {
   roleFor,
 } from "@/lib/auth/guards";
 import { commentCreateSchema, threadCreateSchema } from "@/lib/validation";
+import { ANTI_SPAM_QUOTAS, checkRateLimit } from "@/lib/rate-limit";
 import type { ThreadStatus } from "@/types";
 
 export async function createThreadAction(formData: FormData) {
@@ -43,6 +44,14 @@ export async function createThreadAction(formData: FormData) {
   }
   const effectiveScope =
     program.visibility === "prive" ? "interne" : parsed.data.scope;
+
+  const tQuota = isMember ? ANTI_SPAM_QUOTAS.threadMember : ANTI_SPAM_QUOTAS.threadPublic;
+  const tRl = checkRateLimit(`thread:${program.id}:${userId}`, tQuota.max, tQuota.windowMs);
+  if (!tRl.allowed) {
+    throw new Error(
+      `Limite anti-spam atteinte (${tQuota.max} débats/heure). Réessayez dans ${Math.ceil(tRl.retryAfterSeconds / 60)} min.`,
+    );
+  }
 
   const thread = await store.createThread({
     programId: program.id,
@@ -83,6 +92,16 @@ export async function createCommentAction(formData: FormData) {
   if (!access.allowed) throw new Error("Accès refusé.");
   if (thread.scope === "interne" && !access.role) {
     throw new Error("Débat interne réservé aux membres.");
+  }
+
+  const cQuota = access.role
+    ? ANTI_SPAM_QUOTAS.commentMember
+    : ANTI_SPAM_QUOTAS.commentPublic;
+  const cRl = checkRateLimit(`comment:${program.id}:${userId}`, cQuota.max, cQuota.windowMs);
+  if (!cRl.allowed) {
+    throw new Error(
+      `Limite anti-spam atteinte (${cQuota.max} commentaires/heure). Réessayez dans ${Math.ceil(cRl.retryAfterSeconds / 60)} min.`,
+    );
   }
 
   await store.createComment({
