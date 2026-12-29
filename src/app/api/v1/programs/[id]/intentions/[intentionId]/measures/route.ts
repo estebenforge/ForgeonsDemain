@@ -10,6 +10,10 @@ import {
 } from "@/lib/api/auth";
 import { getStore } from "@/lib/db";
 import { newMeasure } from "@/lib/factories";
+import {
+  measureBudgetV2Schema,
+  measureEcologyV2Schema,
+} from "@/lib/chiffrage/v2/types";
 import { measureStatusSchema, sourceSchema } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +31,8 @@ const createMeasureSchema = z.object({
   status: measureStatusSchema.default("redaction"),
   sources: z.array(sourceSchema).max(30).optional(),
   smart: smartSchema.optional(),
+  budgetV2: measureBudgetV2Schema.optional(),
+  ecologieV2: measureEcologyV2Schema.optional(),
 });
 
 export async function POST(
@@ -55,6 +61,8 @@ export async function POST(
   measure.status = parsed.data.status;
   if (parsed.data.sources !== undefined) measure.sources = parsed.data.sources;
   if (parsed.data.smart !== undefined) measure.smart = parsed.data.smart;
+  if (parsed.data.budgetV2 !== undefined) measure.budgetV2 = parsed.data.budgetV2;
+  if (parsed.data.ecologieV2 !== undefined) measure.ecologieV2 = parsed.data.ecologieV2;
 
   await getStore().addMeasure(editAccess.program.id, intentionId, measure);
   return apiJson({ measure }, 201);

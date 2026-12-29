@@ -9,6 +9,10 @@ import {
   requireApiUser,
 } from "@/lib/api/auth";
 import { getStore } from "@/lib/db";
+import {
+  measureBudgetV2Schema,
+  measureEcologyV2Schema,
+} from "@/lib/chiffrage/v2/types";
 import { measureStatusSchema, sourceSchema } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +30,8 @@ const patchMeasureSchema = z.object({
   status: measureStatusSchema.optional(),
   sources: z.array(sourceSchema).max(30).optional(),
   smart: smartSchema.optional(),
+  budgetV2: measureBudgetV2Schema.optional(),
+  ecologieV2: measureEcologyV2Schema.optional(),
 });
 
 export async function PATCH(
