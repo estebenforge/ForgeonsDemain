@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { SiteHeader } from "@/components/SiteHeader";
 import { ProgramPagesNav } from "@/components/ProgramPagesNav";
-import { BudgetV2Panel } from "@/components/BudgetV2Panel";
 import { MacroLoopV3Panel } from "@/components/MacroLoopV3Panel";
 import {
   BudgetTabsClient,
@@ -40,6 +39,7 @@ export default async function BudgetPage({
   const citizenBudgets = await store.listCitizenBudgets(program.id);
 
   const isOwner = role === "proprietaire";
+  const canEditOfficial = role === "proprietaire" || role === "collaborateur";
   const macro = program.macroBudget ?? DEFAULT_MACRO;
   const macroV2 = macroLegacyToV2(macro);
 
@@ -47,14 +47,6 @@ export default async function BudgetPage({
   const measureContexts = flattenMeasures(program);
   const allRelations = measureContexts.flatMap((mc) => mc.measure.relations ?? []);
   const contextById = new Map(measureContexts.map((mc) => [mc.measure.id, mc]));
-
-  const unestimatedMeasures = officialInputs
-    .filter((m) => m.budget.status === "non_chiffre")
-    .map((m) => ({
-      id: m.measureId,
-      title: m.title,
-      blocTitle: m.blocTitle,
-    }));
 
   // Pré-calcul v2 côté serveur de chaque simulation citoyenne (zéro ecoScore)
   const citizenSummaries: CitizenBudgetSummaryV2[] = citizenBudgets.map((cb) => {
@@ -145,20 +137,14 @@ export default async function BudgetPage({
           pinnedId={program.pinnedCitizenBudgetId ?? null}
           citizenSummaries={citizenSummaries}
           officialContent={
-            <div className="space-y-6">
-              <MacroLoopV3Panel
-                programTitle={program.title}
-                inputs={officialInputs}
-                relations={allRelations}
-              />
-              <BudgetV2Panel
-                slug={slug}
-                programId={program.id}
-                measures={officialInputs}
-                initialMacro={macro}
-                unestimatedMeasures={unestimatedMeasures}
-              />
-            </div>
+            <MacroLoopV3Panel
+              programId={program.id}
+              slug={slug}
+              programTitle={program.title}
+              canEditOfficial={canEditOfficial}
+              inputs={officialInputs}
+              relations={allRelations}
+            />
           }
         />
 

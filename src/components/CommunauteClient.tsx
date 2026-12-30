@@ -308,56 +308,85 @@ export function CommunauteClient({
           <div className="label">Commissions thématiques — Référents par Bloc</div>
           <p className="mt-1 text-xs text-encre-muted">
             Un membre au rôle <b>Référent de bloc</b> ne peut modifier que les Blocs cochés ci-dessous.
+            <span className="ml-2 font-mono text-encre">
+              ({blocs.filter((b) => (blocReferents[b.id]?.length ?? 0) > 0).length}/{blocs.length}{" "}
+              blocs couverts)
+            </span>
           </p>
-          {referentCandidates.length === 0 ? (
-            <p className="mt-3 text-xs text-encre-soft">
-              Aucun membre n&apos;a encore le rôle « Référent de bloc ». Attribuez ce rôle ci-dessus ou créez un lien d&apos;invitation dédié ci-dessous.
-            </p>
-          ) : (
-            <div className="mt-4 divide-y divide-trait rounded-lg border border-trait">
-              {blocs.map((b) => {
-                const assigned = blocReferents[b.id] ?? [];
-                return (
-                  <div
-                    key={b.id}
-                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
-                  >
-                    <span className="text-sm font-medium">{b.title}</span>
-                    <div className="flex flex-wrap gap-2">
-                      {referentCandidates.map((ref) => {
-                        const checked = assigned.includes(ref.userId);
-                        return (
-                          <label
-                            key={ref.userId}
-                            className={`cursor-pointer rounded-full border px-2.5 py-1 text-xs ${
-                              checked
-                                ? "border-verifie bg-verifie/10 text-verifie"
-                                : "border-trait bg-creme-100 text-encre-muted"
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              className="mr-1.5"
-                              checked={checked}
-                              disabled={pending}
-                              onChange={() => toggleBlocReferent(b.id, ref.userId)}
-                            />
-                            {ref.user?.name ?? ref.userId}
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+          <div className="mt-4 overflow-x-auto rounded-lg border border-trait">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-trait bg-creme-100/70 text-[11px] text-encre-muted">
+                  <th className="px-4 py-2">Bloc thématique</th>
+                  <th className="px-4 py-2">Référent(s) assigné(s)</th>
+                  <th className="px-4 py-2 text-right">Invitation ciblée</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-trait">
+                {blocs.map((b) => {
+                  const assigned = blocReferents[b.id] ?? [];
+                  return (
+                    <tr key={b.id}>
+                      <td className="px-4 py-2.5 font-medium text-encre">{b.title}</td>
+                      <td className="px-4 py-2.5">
+                        {referentCandidates.length === 0 ? (
+                          <span className="text-[11px] text-encre-muted">
+                            Aucun référent (attribuez le rôle « Référent » ou invitez →)
+                          </span>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5">
+                            {referentCandidates.map((ref) => {
+                              const checked = assigned.includes(ref.userId);
+                              return (
+                                <label
+                                  key={ref.userId}
+                                  className={`cursor-pointer rounded-full border px-2.5 py-0.5 text-[11px] ${
+                                    checked
+                                      ? "border-verifie bg-verifie/10 text-verifie"
+                                      : "border-trait bg-creme-100 text-encre-muted"
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    className="mr-1.5"
+                                    checked={checked}
+                                    disabled={pending}
+                                    onChange={() => toggleBlocReferent(b.id, ref.userId)}
+                                  />
+                                  {ref.user?.name ?? ref.userId}
+                                </label>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-2.5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLinkRole("referent");
+                            setLinkBlocIds([b.id]);
+                            document
+                              .getElementById("invite-links-section")
+                              ?.scrollIntoView({ behavior: "smooth" });
+                          }}
+                          className="btn px-2.5 py-1 text-[11px]"
+                        >
+                          + Inviter un référent
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
       {/* 3. Liens d'invitation partageables */}
       {canAssign.length > 0 && (
-        <div className="card p-5 space-y-4">
+        <div id="invite-links-section" className="card p-5 space-y-4">
           <div>
             <div className="label">Liens d&apos;invitation partageables</div>
             <p className="mt-1 text-xs text-encre-muted">

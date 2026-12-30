@@ -26,6 +26,10 @@ export interface MacroLoopParamsV3 {
   sensibiliteSpreadParPtDettePib: number;
   /** Facteur global sur les multiplicateurs (ex. 1.0 Mésange/OFCE, 0.7 conservateur, 1.2 keynésien). */
   multiplierScale: number;
+  /** Chocs de scénario éditables (pré-remplis par le régime sélectionné). */
+  spreadShockBps: number;
+  inflationShock: number;
+  growthShock: number;
   /** Surcharge optionnelle de multiplicateur An 1 par canal. */
   channelMultiplierOverrides?: Partial<Record<MacroChannel, number>>;
 }
@@ -138,6 +142,9 @@ export function defaultMacroParamsV3(regime: MacroRegimeId = "standard"): MacroL
     tauxFuitesImportations: b.tauxFuitesImportations,
     sensibiliteSpreadParPtDettePib: b.sensibiliteSpreadParPtDettePib,
     multiplierScale: r.multiplierScale,
+    spreadShockBps: r.spreadShockBps,
+    inflationShock: r.inflationShock,
+    growthShock: r.growthShock,
   };
 }
 
@@ -343,12 +350,13 @@ export function computeMacroLoopV3(
   let maxImpulsionPct = 0;
 
   for (let t = 0; t < H; t++) {
-    // 1. Trajectoire tendancielle (sans programme)
+    // 1. Trajectoire tendancielle (sans programme) :
+    // Recettes suivent le PIB nominal ; dépenses tendancielles suivent inflation + 0,4 % volume
     const baseNomGrowth =
       (1 + params.croissanceReelleTendancielle) * (1 + params.inflationTendancielle) - 1;
     basePib = basePib * (1 + baseNomGrowth);
     baseRec = baseRec * (1 + baseNomGrowth);
-    baseDep = baseDep * (1 + baseNomGrowth * 0.96);
+    baseDep = baseDep * (1 + params.inflationTendancielle + 0.004);
     const baseSolde = baseRec - baseDep;
     baseDette = baseDette - baseSolde;
 
@@ -393,9 +401,9 @@ export function computeMacroLoopV3(
       maxImpulsionPct = Math.abs(rawImpulsePct);
     }
 
-    // Chocs de régime macro (décroissants sur 5 ans pour choc de croissance)
-    const regimeGrowthShock = t < 2 ? regimeMeta.growthShock : regimeMeta.growthShock * 0.35;
-    const regimeInflationShock = t < 3 ? regimeMeta.inflationShock : regimeMeta.inflationShock * 0.5;
+    // Chocs de régime macro éditables (décroissants sur 5 ans pour choc de croissance)
+    const regimeGrowthShock = t < 2 ? params.growthShock : params.growthShock * 0.35;
+    const regimeInflationShock = t < 3 ? params.inflationShock : params.inflationShock * 0.5;
 
     const realGrowth = params.croissanceReelleTendancielle + effectiveImpulsePct * 0.65 + regimeGrowthShock;
     const inflation = Math.max(
@@ -429,7 +437,7 @@ export function computeMacroLoopV3(
     const baseDettePctPrev = (baseDette / basePib) * 100;
     const extraDettePts = Math.max(0, prevDettePct - baseDettePctPrev);
     const marginalExtraSpread =
-      regimeMeta.spreadShockBps / 10000 +
+      params.spreadShockBps / 10000 +
       extraDettePts * params.sensibiliteSpreadParPtDettePib;
 
     const rollShare = Math.min(1, 1 / Math.max(1, params.maturiteMoyenneDetteAnnees));

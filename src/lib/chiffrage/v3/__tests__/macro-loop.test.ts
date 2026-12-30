@@ -122,4 +122,26 @@ describe("Bouclage macroéconomique v3 (déterministe)", () => {
     expect(lines).toHaveLength(6); // header + 5 années
     expect(lines[1].startsWith("2027;")).toBe(true);
   });
+
+  it("réagit immédiatement à une modification de croissance tendancielle ou de choc de scénario", () => {
+    const lowGrowth = computeMacroLoopV3([], {
+      ...defaultMacroParamsV3("standard"),
+      croissanceReelleTendancielle: 0.008,
+    });
+    const highGrowth = computeMacroLoopV3([], {
+      ...defaultMacroParamsV3("standard"),
+      croissanceReelleTendancielle: 0.025,
+    });
+
+    expect(highGrowth.endYear.dettePctPib).toBeLessThan(lowGrowth.endYear.dettePctPib - 3);
+    expect(highGrowth.endYear.deficitPctPib).toBeGreaterThan(lowGrowth.endYear.deficitPctPib + 1);
+
+    const customShock = computeMacroLoopV3([], {
+      ...defaultMacroParamsV3("standard"),
+      spreadShockBps: 250,
+    });
+    expect(customShock.endYear.dettePctPib).toBeGreaterThan(
+      computeMacroLoopV3([], defaultMacroParamsV3("standard")).endYear.dettePctPib,
+    );
+  });
 });

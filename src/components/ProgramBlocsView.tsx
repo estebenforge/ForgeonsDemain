@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import ecologieMethodoV2 from "../../methodologie/v2/ecologie.json";
 import { ForkButton } from "@/components/ForkButton";
@@ -71,6 +71,8 @@ export function ProgramBlocsView({
   aside: ReactNode;
 }) {
   const [activeId, setActiveId] = useState(blocs[0]?.id ?? "");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [collapsedChapters, setCollapsedChapters] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState<{
     measure: Measure;
     blocId: string;
@@ -80,29 +82,149 @@ export function ProgramBlocsView({
   const bloc = blocs.find((b) => b.id === activeId) ?? blocs[0];
   const starredSet = new Set(starredMeasureIds);
 
+  const totalMeasuresCount = useMemo(
+    () =>
+      blocs.reduce(
+        (acc, b) =>
+          acc +
+          b.chapters.reduce(
+            (ca, c) => ca + c.intentions.reduce((ia, i) => ia + i.measures.length, 0),
+            0,
+          ),
+        0,
+      ),
+    [blocs],
+  );
+
+  const searchHits = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (q.length < 2) return null;
+    const hits: {
+      measure: Measure;
+      blocId: string;
+      blocTitle: string;
+      chapterTitle: string;
+      isKey: boolean;
+    }[] = [];
+    for (const b of blocs) {
+      for (const c of b.chapters) {
+        for (const it of c.intentions) {
+          for (const m of it.measures) {
+            if (
+              m.title.toLowerCase().includes(q) ||
+              m.body.toLowerCase().includes(q) ||
+              c.title.toLowerCase().includes(q)
+            ) {
+              hits.push({
+                measure: m,
+                blocId: b.id,
+                blocTitle: b.title,
+                chapterTitle: c.title,
+                isKey: it.keyMeasureId === m.id,
+              });
+            }
+          }
+        }
+      }
+    }
+    return hits;
+  }, [blocs, searchQuery]);
+
+  const toggleChapter = (chapterId: string) =>
+    setCollapsedChapters((prev) => {
+      const next = new Set(prev);
+      if (next.has(chapterId)) next.delete(chapterId);
+      else next.add(chapterId);
+      return next;
+    });
+
   return (
     <>
-      {/* Navigation blocs + pages */}
-      <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-y border-trait py-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="label mr-1">Blocs</span>
-          {blocs.map((b) => (
-            <button
-              key={b.id}
-              onClick={() => setActiveId(b.id)}
-              className={`pill ${b.id === bloc?.id ? "pill-active" : ""}`}
-            >
-              {b.title}
-            </button>
-          ))}
+      {/* Navigation blocs + recherche transversale + pages */}
+      <div className="mt-6 space-y-3 border-y border-trait py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {pagesNav}
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={`Rechercher parmi les ${totalMeasuresCount} mesures…`}
+            className="w-full rounded-md border border-trait bg-creme-50 px-3 py-1.5 text-xs sm:w-72"
+          />
         </div>
-        {pagesNav}
+        {!searchHits && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="label mr-1">Blocs ({blocs.length})</span>
+            {blocs.map((b) => {
+              const bCount = b.chapters.reduce(
+                (ca, c) => ca + c.intentions.reduce((ia, i) => ia + i.measures.length, 0),
+                0,
+              );
+              return (
+                <button
+                  key={b.id}
+                  onClick={() => {
+                    setActiveId(b.id);
+                    setCollapsedChapters(new Set());
+                  }}
+                  className={`pill ${b.id === bloc?.id ? "pill-active" : ""}`}
+                >
+                  {b.title}{" "}
+                  <span className="ml-1 opacity-65">({bCount})</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
-      {/* Contenu : bloc sélectionné + double chiffrage */}
+      {/* Contenu : résultats de recherche OU bloc sélectionné + double chiffrage */}
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-[1fr_320px]">
-        <section className="space-y-8">
-          {bloc && (
+        <section className="space-y-6">
+          {searchHits ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="label">
+                  {searchHits.length} mesure{searchHits.length > 1 ? "s" : ""} trouvée
+                  {searchHits.length > 1 ? "s" : ""} pour « {searchQuery.trim()} »
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="text-xs text-encre-muted underline hover:text-encre"
+                >
+                  Effacer la recherche
+                </button>
+              </div>
+              {searchHits.length === 0 ? (
+                <p className="card p-5 text-sm text-encre-muted">
+                  Aucune mesure ne correspond à cette recherche.
+                </p>
+              ) : (
+                searchHits.slice(0, 60).map((hit) => (
+                  <div key={hit.measure.id} className="space-y-1">
+                    <div className="text-[11px] text-encre-muted">
+                      {hit.blocTitle} › {hit.chapterTitle}
+                    </div>
+                    <MeasureCard
+                      measure={hit.measure}
+                      isKey={hit.isKey}
+                      isStarred={starredSet.has(hit.measure.id)}
+                      slug={slug}
+                      onExpand={() =>
+                        setExpanded({
+                          measure: hit.measure,
+                          blocId: hit.blocId,
+                          blocTitle: hit.blocTitle,
+                          isKey: hit.isKey,
+                        })
+                      }
+                    />
+                  </div>
+                ))
+              )}
+            </div>
+          ) : bloc ? (
             <div key={bloc.id}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="label">Bloc</div>
@@ -116,17 +238,68 @@ export function ProgramBlocsView({
                   {bloc.intro}
                 </p>
               )}
-              {bloc.chapters.map((chapter) => (
-                <div key={chapter.id} className="mb-8">
+
+              {/* Sommaire rapide des chapitres + repli/dépli */}
+              {bloc.chapters.length > 1 && (
+                <div className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-card border border-trait bg-creme-50 px-3.5 py-2.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="label mr-1">Chapitres :</span>
+                    {bloc.chapters.map((c) => (
+                      <a
+                        key={c.id}
+                        href={`#chap-${c.id}`}
+                        className="rounded border border-trait bg-surface px-2 py-0.5 text-[11px] text-encre-soft hover:border-encre hover:text-encre"
+                      >
+                        {c.title}
+                      </a>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCollapsedChapters(new Set(bloc.chapters.map((c) => c.id)))
+                      }
+                      className="text-[11px] text-encre-muted underline hover:text-encre"
+                    >
+                      Tout replier
+                    </button>
+                    <span className="text-encre-ghost">·</span>
+                    <button
+                      type="button"
+                      onClick={() => setCollapsedChapters(new Set())}
+                      className="text-[11px] text-encre-muted underline hover:text-encre"
+                    >
+                      Tout déplier
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {bloc.chapters.map((chapter) => {
+                const isChapCollapsed = collapsedChapters.has(chapter.id);
+                const chapMeasureCount = chapter.intentions.reduce(
+                  (a, it) => a + it.measures.length,
+                  0,
+                );
+                return (
+                <div key={chapter.id} id={`chap-${chapter.id}`} className="mb-6">
                   <div className="label flex flex-wrap items-center justify-between gap-2">
-                    <span className="flex items-center gap-2">
-                      Chapitre · {chapter.title}
+                    <button
+                      type="button"
+                      onClick={() => toggleChapter(chapter.id)}
+                      className="flex items-center gap-2 text-left hover:text-encre"
+                    >
+                      <span>{isChapCollapsed ? "▸" : "▾"}</span>
+                      <span>Chapitre · {chapter.title}</span>
                       <span className="font-sans normal-case tracking-normal text-encre-ghost">
-                        ⧉ réf chapitre
+                        ({chapMeasureCount} mes.)
                       </span>
-                    </span>
+                    </button>
                     <ForkButton sourceSlug={slug} nodeId={chapter.id} kind="chapter" />
                   </div>
+                  {!isChapCollapsed && (
+                  <>
                   <Provenance node={chapter} />
                   {chapter.intro && (
                     <p className="mt-1 max-w-2xl text-sm leading-relaxed text-encre-soft">
@@ -173,10 +346,13 @@ export function ProgramBlocsView({
                       </div>
                     </div>
                   ))}
+                  </>
+                  )}
                 </div>
-              ))}
+                );
+              })}
             </div>
-          )}
+          ) : null}
         </section>
 
         <aside className="space-y-4">{aside}</aside>
