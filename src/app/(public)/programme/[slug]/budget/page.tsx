@@ -178,6 +178,7 @@ export default async function BudgetPage({
               programTitle={displayProgram.title}
               canEditOfficial={canEditOfficial}
               isViewingPublished={isViewingPublished}
+              initialScenarios={displayProgram.macroBudget?.scenarios}
               inputs={officialInputs}
               relations={allRelations}
             />

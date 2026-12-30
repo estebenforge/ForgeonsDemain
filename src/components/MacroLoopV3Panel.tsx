@@ -2,15 +2,14 @@
 
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   computeMacroLoopV3,
   defaultMacroParamsV3,
-  MACRO_REGIME_META,
   macroLoopToCsv,
   type MacroLoopParamsV3,
   type MacroRegimeId,
 } from "@/lib/chiffrage/v3";
+import type { SavedMacroScenarioV3 } from "@/types";
 import {
   BUDGET_DISPLAY_UNITS,
   BUDGET_HORIZONS,
@@ -34,8 +33,47 @@ import {
 } from "@/lib/chiffrage/v2";
 import {
   quickUpdateMeasureBudgetAction,
-  saveMacroSimulationAction,
+  saveProgramScenariosAction,
 } from "@/app/(public)/programme/[slug]/budget/actions";
+
+function buildDefaultScenarios(): SavedMacroScenarioV3[] {
+  return (
+    [
+      ["standard", "Standard (Euro)"],
+      ["tension", "Tension (+150 pb)"],
+      ["rupture_monetaire", "Rupture monétaire"],
+    ] as [MacroRegimeId, string][]
+  ).map(([regime, label]) => {
+    const p = defaultMacroParamsV3(regime);
+    return {
+      id: regime,
+      label,
+      regime,
+      croissanceReelleTendancielle: p.croissanceReelleTendancielle,
+      inflationTendancielle: p.inflationTendancielle,
+      spreadShockBps: p.spreadShockBps,
+      inflationShock: p.inflationShock,
+      growthShock: p.growthShock,
+      multiplierScale: p.multiplierScale,
+      maturiteMoyenneDetteAnnees: p.maturiteMoyenneDetteAnnees,
+      partDetteIndexeeInflation: p.partDetteIndexeeInflation,
+    };
+  });
+}
+
+function scenarioToParams(sc: SavedMacroScenarioV3): MacroLoopParamsV3 {
+  return {
+    ...defaultMacroParamsV3(sc.regime),
+    croissanceReelleTendancielle: sc.croissanceReelleTendancielle,
+    inflationTendancielle: sc.inflationTendancielle,
+    spreadShockBps: sc.spreadShockBps,
+    inflationShock: sc.inflationShock,
+    growthShock: sc.growthShock,
+    multiplierScale: sc.multiplierScale,
+    maturiteMoyenneDetteAnnees: sc.maturiteMoyenneDetteAnnees,
+    partDetteIndexeeInflation: sc.partDetteIndexeeInflation,
+  };
+}
 
 function fmtMd(eur: number, signed = false): string {
   const md = eur / 1e9;
@@ -51,6 +89,7 @@ export function MacroLoopV3Panel({
   programTitle,
   canEditOfficial,
   isViewingPublished,
+  initialScenarios,
   inputs: initialInputs,
   relations,
 }: {
@@ -59,27 +98,39 @@ export function MacroLoopV3Panel({
   programTitle: string;
   canEditOfficial: boolean;
   isViewingPublished: boolean;
+  initialScenarios?: SavedMacroScenarioV3[];
   inputs: MeasureCostingInputV2[];
   relations: MeasureRelationItem[];
 }) {
-  const router = useRouter();
   const [inputs, setInputs] = useState<MeasureCostingInputV2[]>(initialInputs);
   const [editMode, setEditMode] = useState(false);
 
-  const [regime, setRegime] = useState<MacroRegimeId>("standard");
-  const [params, setParams] = useState<MacroLoopParamsV3>(() =>
-    defaultMacroParamsV3("standard"),
+  const [scenarios, setScenarios] = useState<SavedMacroScenarioV3[]>(() =>
+    initialScenarios && initialScenarios.length > 0
+      ? initialScenarios
+      : buildDefaultScenarios(),
   );
+  const [activeScenarioId, setActiveScenarioId] = useState<string>(
+    () =>
+      (initialScenarios && initialScenarios.length > 0
+        ? initialScenarios[0].id
+        : "standard"),
+  );
+  const activeScenario =
+    scenarios.find((s) => s.id === activeScenarioId) ?? scenarios[0];
+  const params = useMemo(() => scenarioToParams(activeScenario), [activeScenario]);
+
   const [chartMode, setChartMode] = useState<ChartMode>("dette");
 
   // Sections pliables pour garder le mode lecture ultra-aéré
   const [showAnnualTable, setShowAnnualTable] = useState(false);
   const [showMeasuresTable, setShowMeasuresTable] = useState(false);
   const [showEquations, setShowEquations] = useState(false);
-  const [showSimForm, setShowSimForm] = useState(false);
-  const [simTitle, setSimTitle] = useState("");
-  const [simMsg, setSimMsg] = useState<{ ok?: string; err?: string } | null>(null);
-  const [savingSim, startSavingSim] = useTransition();
+  const [scenarioFeedback, setScenarioFeedback] = useState<{
+    ok?: string;
+    err?: string;
+  } | null>(null);
+  const [savingScenario, startSavingScenario] = useTransition();
 
   // Filtres et édition inline du tableau mesures
   const [search, setSearch] = useState("");
@@ -105,8 +156,8 @@ export function MacroLoopV3Panel({
 
   const budgetSummary = useMemo(() => computeBudgetV2(inputs), [inputs]);
   const result = useMemo(
-    () => computeMacroLoopV3(inputs, { ...params, regime }, relations),
-    [inputs, params, regime, relations],
+    () => computeMacroLoopV3(inputs, params, relations),
+    [inputs, params, relations],
   );
 
   const blocsList = useMemo(() => {
@@ -135,9 +186,73 @@ export function MacroLoopV3Panel({
     (safePage + 1) * PAGE_SIZE,
   );
 
-  function selectRegime(next: MacroRegimeId) {
-    setRegime(next);
-    setParams(defaultMacroParamsV3(next));
+  function updateActiveScenario(patch: Partial<SavedMacroScenarioV3>) {
+    setScenarios((prev) =>
+      prev.map((s) => (s.id === activeScenario.id ? { ...s, ...patch } : s)),
+    );
+    setScenarioFeedback(null);
+  }
+
+  function persistScenarios(nextScenarios: SavedMacroScenarioV3[], okText: string) {
+    if (!canEditOfficial) return;
+    setScenarioFeedback(null);
+    startSavingScenario(async () => {
+      const res = await saveProgramScenariosAction({
+        programId,
+        slug,
+        scenarios: nextScenarios,
+      });
+      if ("error" in res) {
+        setScenarioFeedback({ err: res.error });
+      } else {
+        setScenarioFeedback({ ok: okText });
+        setTimeout(() => setScenarioFeedback(null), 3000);
+      }
+    });
+  }
+
+  function handleCreateScenario() {
+    if (scenarios.length >= 10) return;
+    const newId = `sc-${Date.now().toString(36)}`;
+    const created: SavedMacroScenarioV3 = {
+      ...activeScenario,
+      id: newId,
+      label: `Scénario ${scenarios.length + 1}`,
+    };
+    const next = [...scenarios, created];
+    setScenarios(next);
+    setActiveScenarioId(newId);
+    setEditMode(true);
+    persistScenarios(next, "✓ Nouveau scénario créé.");
+  }
+
+  function handleDeleteActiveScenario() {
+    if (scenarios.length <= 1) return;
+    const next = scenarios.filter((s) => s.id !== activeScenario.id);
+    setScenarios(next);
+    setActiveScenarioId(next[0].id);
+    persistScenarios(next, "✓ Scénario supprimé.");
+  }
+
+  function handleResetActiveScenario() {
+    const base = defaultMacroParamsV3(activeScenario.regime);
+    const next = scenarios.map((s) =>
+      s.id === activeScenario.id
+        ? {
+            ...s,
+            croissanceReelleTendancielle: base.croissanceReelleTendancielle,
+            inflationTendancielle: base.inflationTendancielle,
+            spreadShockBps: base.spreadShockBps,
+            inflationShock: base.inflationShock,
+            growthShock: base.growthShock,
+            multiplierScale: base.multiplierScale,
+            maturiteMoyenneDetteAnnees: base.maturiteMoyenneDetteAnnees,
+            partDetteIndexeeInflation: base.partDetteIndexeeInflation,
+          }
+        : s,
+    );
+    setScenarios(next);
+    if (canEditOfficial) persistScenarios(next, "✓ Scénario réinitialisé.");
   }
 
   function toggleEditMode() {
@@ -234,29 +349,6 @@ export function MacroLoopV3Panel({
     });
   }
 
-  function handleSaveSimulation() {
-    const title =
-      simTitle.trim() ||
-      `Scénario ${MACRO_REGIME_META[regime].label.split("(")[0].trim()} (g=${(params.croissanceReelleTendancielle * 100).toFixed(1)}%)`;
-    setSimMsg(null);
-    startSavingSim(async () => {
-      const res = await saveMacroSimulationAction({
-        programId,
-        slug,
-        title,
-        description: `Régime ${regime} · Croissance ${(params.croissanceReelleTendancielle * 100).toFixed(1)}% · Inflation ${(params.inflationTendancielle * 100).toFixed(1)}% · Spread +${params.spreadShockBps} pb`,
-        croissancePib: params.croissanceReelleTendancielle,
-        inflation: params.inflationTendancielle,
-      });
-      if ("error" in res) {
-        setSimMsg({ err: res.error });
-      } else {
-        setSimMsg({ ok: "Simulation enregistrée !" });
-        router.push(`/programme/${slug}/simuler/${res.budgetId}`);
-      }
-    });
-  }
-
   function downloadFile(content: string, filename: string, mime: string) {
     const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
@@ -279,26 +371,30 @@ export function MacroLoopV3Panel({
       {/* Barre d'action unique : Scénarios à gauche, Mode Édition à droite */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="label mr-1">Scénario</span>
-          {(["standard", "tension", "rupture_monetaire"] as MacroRegimeId[]).map(
-            (rId) => (
-              <button
-                key={rId}
-                type="button"
-                onClick={() => selectRegime(rId)}
-                className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-                  regime === rId
-                    ? "border-encre bg-encre text-creme-50"
-                    : "border-trait bg-surface text-encre-soft hover:border-encre-muted"
-                }`}
-              >
-                {rId === "standard"
-                  ? "Standard (Euro)"
-                  : rId === "tension"
-                    ? "Tension (+150 pb)"
-                    : "Rupture monétaire"}
-              </button>
-            ),
+          <span className="label mr-1">Scénarios</span>
+          {scenarios.map((sc) => (
+            <button
+              key={sc.id}
+              type="button"
+              onClick={() => setActiveScenarioId(sc.id)}
+              className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                activeScenario.id === sc.id
+                  ? "border-encre bg-encre text-creme-50"
+                  : "border-trait bg-surface text-encre-soft hover:border-encre-muted"
+              }`}
+            >
+              {sc.label}
+            </button>
+          ))}
+          {editMode && canEditOfficial && scenarios.length < 10 && (
+            <button
+              type="button"
+              disabled={savingScenario}
+              onClick={handleCreateScenario}
+              className="rounded-full border border-dashed border-encre-muted px-3 py-1 text-xs font-medium text-encre hover:border-encre hover:bg-creme-100"
+            >
+              + Nouveau scénario
+            </button>
           )}
         </div>
 
@@ -393,120 +489,125 @@ export function MacroLoopV3Panel({
         </div>
       </div>
 
-      {/* Mode Édition : Atelier Économiste (visible UNIQUEMENT en mode édition) */}
+      {/* Mode Édition : Éditeur direct du scénario actif (sans créer de nouveau budget !) */}
       {editMode && (
         <section className="card space-y-4 border-or-border bg-creme-50 p-5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="label text-or">Mode édition · Paramètres du scénario</div>
+              <div className="label text-or">Mode édition · Scénario « {activeScenario.label} »</div>
               <p className="mt-0.5 text-encre-soft">
-                Ajustez les hypothèses macro ou les montants ci-dessous : les courbes se
-                mettent à jour instantanément.
+                Modifiez directement le nom et les hypothèses de ce scénario : les courbes
+                se recalculent en temps réel.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {scenarioFeedback?.ok && (
+                <span className="text-verifie font-medium">{scenarioFeedback.ok}</span>
+              )}
+              {scenarioFeedback?.err && (
+                <span className="text-conteste font-medium">{scenarioFeedback.err}</span>
+              )}
               <button
                 type="button"
-                onClick={() => setParams(defaultMacroParamsV3(regime))}
+                onClick={handleResetActiveScenario}
                 className="btn px-2.5 py-1 text-xs"
               >
                 ↺ Réinitialiser
               </button>
-              <button
-                type="button"
-                onClick={() => setShowSimForm((v) => !v)}
-                className="btn btn-primary px-3 py-1 text-xs"
-              >
-                💾 Enregistrer comme simulation
-              </button>
+              {canEditOfficial && scenarios.length > 1 && (
+                <button
+                  type="button"
+                  disabled={savingScenario}
+                  onClick={handleDeleteActiveScenario}
+                  className="btn px-2.5 py-1 text-xs text-conteste"
+                >
+                  Supprimer
+                </button>
+              )}
+              {canEditOfficial && (
+                <button
+                  type="button"
+                  disabled={savingScenario}
+                  onClick={() =>
+                    persistScenarios(scenarios, "✓ Scénario enregistré sur le programme.")
+                  }
+                  className="btn btn-primary px-3 py-1 text-xs"
+                >
+                  {savingScenario ? "Enregistrement…" : "✓ Enregistrer ce scénario"}
+                </button>
+              )}
             </div>
           </div>
 
-          {showSimForm && (
-            <div className="flex flex-wrap items-center gap-2 rounded border border-trait bg-surface p-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="block space-y-1 sm:col-span-2">
+              <span className="text-[11px] text-encre-muted">Nom du scénario</span>
               <input
                 type="text"
-                value={simTitle}
-                onChange={(e) => setSimTitle(e.target.value)}
-                placeholder="Nom de la simulation (ex. Scénario croissance 2 %)"
-                className="min-w-[220px] flex-1 rounded border border-trait bg-creme-50 px-2.5 py-1.5 text-xs"
+                maxLength={80}
+                value={activeScenario.label}
+                onChange={(e) => updateActiveScenario({ label: e.target.value })}
+                className="w-full rounded border border-trait bg-surface px-2.5 py-1 text-xs font-medium"
               />
-              <button
-                type="button"
-                disabled={savingSim}
-                onClick={handleSaveSimulation}
-                className="btn btn-primary px-3 py-1.5 text-xs"
-              >
-                {savingSim ? "Enregistrement…" : "Sauvegarder"}
-              </button>
-              {simMsg?.err && <span className="text-conteste">{simMsg.err}</span>}
-              {simMsg?.ok && <span className="text-verifie">{simMsg.ok}</span>}
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            </label>
             <NumInput
               label="Croissance tendancielle (%)"
-              value={+(params.croissanceReelleTendancielle * 100).toFixed(2)}
+              value={+(activeScenario.croissanceReelleTendancielle * 100).toFixed(2)}
               step={0.1}
               onChange={(v) =>
-                setParams((p) => ({ ...p, croissanceReelleTendancielle: v / 100 }))
+                updateActiveScenario({ croissanceReelleTendancielle: v / 100 })
               }
             />
             <NumInput
               label="Inflation tendancielle (%)"
-              value={+(params.inflationTendancielle * 100).toFixed(2)}
+              value={+(activeScenario.inflationTendancielle * 100).toFixed(2)}
               step={0.1}
-              onChange={(v) =>
-                setParams((p) => ({ ...p, inflationTendancielle: v / 100 }))
-              }
+              onChange={(v) => updateActiveScenario({ inflationTendancielle: v / 100 })}
             />
             <NumInput
               label="Choc spread souverain (pb)"
-              value={params.spreadShockBps}
+              value={activeScenario.spreadShockBps}
               step={25}
-              onChange={(v) => setParams((p) => ({ ...p, spreadShockBps: v }))}
+              onChange={(v) => updateActiveScenario({ spreadShockBps: v })}
             />
             <NumInput
               label="Choc croissance scénario (pts)"
-              value={+(params.growthShock * 100).toFixed(2)}
+              value={+(activeScenario.growthShock * 100).toFixed(2)}
               step={0.25}
-              onChange={(v) => setParams((p) => ({ ...p, growthShock: v / 100 }))}
+              onChange={(v) => updateActiveScenario({ growthShock: v / 100 })}
             />
             <NumInput
               label="Choc inflation scénario (pts)"
-              value={+(params.inflationShock * 100).toFixed(2)}
+              value={+(activeScenario.inflationShock * 100).toFixed(2)}
               step={0.25}
-              onChange={(v) => setParams((p) => ({ ...p, inflationShock: v / 100 }))}
+              onChange={(v) => updateActiveScenario({ inflationShock: v / 100 })}
             />
             <NumInput
               label="Multiplicateurs (×)"
-              value={+params.multiplierScale.toFixed(2)}
+              value={+activeScenario.multiplierScale.toFixed(2)}
               step={0.05}
               onChange={(v) =>
-                setParams((p) => ({
-                  ...p,
+                updateActiveScenario({
                   multiplierScale: Math.max(0.2, Math.min(2, v)),
-                }))
+                })
               }
             />
             <NumInput
               label="Maturité dette (ans)"
-              value={params.maturiteMoyenneDetteAnnees}
+              value={activeScenario.maturiteMoyenneDetteAnnees}
               step={0.5}
               onChange={(v) =>
-                setParams((p) => ({ ...p, maturiteMoyenneDetteAnnees: Math.max(1, v) }))
+                updateActiveScenario({ maturiteMoyenneDetteAnnees: Math.max(1, v) })
               }
             />
             <NumInput
               label="Part OAT indexées (%)"
-              value={+(params.partDetteIndexeeInflation * 100).toFixed(1)}
+              value={+(activeScenario.partDetteIndexeeInflation * 100).toFixed(1)}
               step={1}
               onChange={(v) =>
-                setParams((p) => ({
-                  ...p,
+                updateActiveScenario({
                   partDetteIndexeeInflation: Math.max(0, Math.min(1, v / 100)),
-                }))
+                })
               }
             />
           </div>
@@ -525,7 +626,7 @@ export function MacroLoopV3Panel({
                 onClick={() =>
                   downloadFile(
                     macroLoopToCsv(result),
-                    `bouclage-macro-${regime}.csv`,
+                    `bouclage-macro-${activeScenario.id}.csv`,
                     "text/csv;charset=utf-8",
                   )
                 }
@@ -537,8 +638,12 @@ export function MacroLoopV3Panel({
                 type="button"
                 onClick={() =>
                   downloadFile(
-                    JSON.stringify({ program: programTitle, ...result }, null, 2),
-                    `bouclage-macro-${regime}.json`,
+                    JSON.stringify(
+                      { program: programTitle, scenario: activeScenario.label, ...result },
+                      null,
+                      2,
+                    ),
+                    `bouclage-macro-${activeScenario.id}.json`,
                     "application/json;charset=utf-8",
                   )
                 }

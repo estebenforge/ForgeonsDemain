@@ -207,6 +207,20 @@ export type BudgetUnite = "€" | "k€" | "M€" | "Md€";
  * délibérément simple et transparent (déterministe) — distinct du chiffrage
  * d'ensemble par postes. Jamais fusionné avec l'écologie.
  */
+export interface SavedMacroScenarioV3 {
+  id: string;
+  label: string;
+  regime: "standard" | "tension" | "rupture_monetaire";
+  croissanceReelleTendancielle: number;
+  inflationTendancielle: number;
+  spreadShockBps: number;
+  inflationShock: number;
+  growthShock: number;
+  multiplierScale: number;
+  maturiteMoyenneDetteAnnees: number;
+  partDetteIndexeeInflation: number;
+}
+
 export interface MacroBudget {
   /** Base annuelle de référence, exprimée dans `unite`. */
   depensesReference: number;
@@ -218,6 +232,8 @@ export interface MacroBudget {
   periodeAnnees: number;
   /** Unité d'affichage et de saisie de la base de référence. */
   unite: BudgetUnite;
+  /** Scénarios macroéconomiques v3 configurés sur ce programme. */
+  scenarios?: SavedMacroScenarioV3[];
 }
 
 export interface Program {

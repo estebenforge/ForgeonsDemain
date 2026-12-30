@@ -107,3 +107,54 @@ export async function saveMacroSimulationAction(input: {
   revalidatePath(`/programme/${parsed.data.slug}/budget`);
   return { ok: true, budgetId: created.id };
 }
+
+const savedScenarioSchema = z.object({
+  id: z.string().trim().min(1).max(64),
+  label: z.string().trim().min(1).max(80),
+  regime: z.enum(["standard", "tension", "rupture_monetaire"]),
+  croissanceReelleTendancielle: z.number().finite().min(-0.15).max(0.15),
+  inflationTendancielle: z.number().finite().min(-0.05).max(0.3),
+  spreadShockBps: z.number().finite().min(-500).max(2000),
+  inflationShock: z.number().finite().min(-0.1).max(0.3),
+  growthShock: z.number().finite().min(-0.2).max(0.15),
+  multiplierScale: z.number().finite().min(0.2).max(2.0),
+  maturiteMoyenneDetteAnnees: z.number().finite().min(1).max(30),
+  partDetteIndexeeInflation: z.number().finite().min(0).max(1),
+});
+
+const saveScenariosSchema = z.object({
+  programId: z.string().min(1).max(128),
+  slug: z.string().min(1).max(128),
+  scenarios: z.array(savedScenarioSchema).min(1).max(10),
+});
+
+export async function saveProgramScenariosAction(input: {
+  programId: string;
+  slug: string;
+  scenarios: z.infer<typeof savedScenarioSchema>[];
+}): Promise<{ ok: true } | { error: string }> {
+  const parsed = saveScenariosSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Scénarios invalides." };
+  }
+
+  const role = await roleFor(parsed.data.programId);
+  if (!canEdit(role)) {
+    return {
+      error: "Seuls le propriétaire et les collaborateurs peuvent modifier les scénarios du programme.",
+    };
+  }
+
+  const store = getStore();
+  const program = await store.getProgramById(parsed.data.programId);
+  if (!program) return { error: "Programme introuvable." };
+
+  const baseMacro = program.macroBudget ?? DEFAULT_MACRO;
+  await store.updateMacroBudget(program.id, {
+    ...baseMacro,
+    scenarios: parsed.data.scenarios,
+  });
+
+  revalidatePath(`/programme/${parsed.data.slug}/budget`);
+  return { ok: true };
+}
