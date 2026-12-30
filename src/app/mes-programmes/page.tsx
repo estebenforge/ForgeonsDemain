@@ -4,8 +4,10 @@ import { redirect } from "next/navigation";
 import { SiteHeader } from "@/components/SiteHeader";
 import { createProgramAction } from "@/app/actions";
 import { currentUserId } from "@/lib/auth/guards";
+import { canEditBudget, ROLE_LABELS } from "@/lib/permissions";
 import { getStore } from "@/lib/db";
 import { flattenMeasures } from "@/lib/derived";
+import { normalizeVersion } from "@/lib/diff";
 import type { Program, Role } from "@/types";
 
 export const dynamic = "force-dynamic";
@@ -13,15 +15,6 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Mes programmes — Forgeons Demain",
   description: "Accédez à vos brouillons privés et à vos programmes publiés.",
-};
-
-const ROLE_LABELS: Record<Role, string> = {
-  proprietaire: "Propriétaire",
-  collaborateur: "Collaborateur",
-  referent: "Référent de bloc",
-  moderateur: "Modérateur",
-  contributeur: "Contributeur",
-  auditeur: "Auditeur",
 };
 
 function canOpenEditor(role: Role | null, isOwner: boolean): boolean {
@@ -62,7 +55,7 @@ function ProgramCard({ item }: { item: ProgramItem }) {
                 : "bg-verifie/15 text-verifie"
             }`}
           >
-            {isPrivate ? "🔒 Brouillon privé" : "🌐 Public"}
+            {isPrivate ? "Brouillon privé" : "Public"}
           </span>
           <span className="rounded-full border border-trait px-2 py-0.5 text-[11px] text-encre-muted">
             {ROLE_LABELS[effectiveRole]}
@@ -82,13 +75,13 @@ function ProgramCard({ item }: { item: ProgramItem }) {
             {measuresCount} {measuresCount > 1 ? "mesures" : "mesure"}
           </span>
           <span>·</span>
-          <span>v{p.version}</span>
+          <span>v{normalizeVersion(p.version)}</span>
           {!isPrivate && (
             <>
               <span>·</span>
               <span>★ {p.stars}</span>
               <span>·</span>
-              <span>⑂ {p.forks}</span>
+              <span>{p.forks} fork{p.forks > 1 ? "s" : ""}</span>
             </>
           )}
         </div>
@@ -98,6 +91,14 @@ function ProgramCard({ item }: { item: ProgramItem }) {
         <Link href={`/programme/${p.slug}`} className="btn text-xs">
           Lire
         </Link>
+        {canEditBudget(role) && !canOpenEditor(role, isOwner) && (
+          <Link
+            href={`/programme/${p.slug}/budget?draft=1`}
+            className="btn btn-primary text-xs"
+          >
+            Gérer le budget
+          </Link>
+        )}
         {canOpenEditor(role, isOwner) && (
           <Link href={`/editeur/${p.id}`} className="btn btn-primary text-xs">
             Ouvrir l’éditeur
@@ -139,7 +140,7 @@ export default async function MesProgrammesPage() {
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto max-w-4xl space-y-8 px-6 py-8">
+      <main className="mx-auto max-w-6xl space-y-8 px-6 py-8">
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="label">Atelier personnel</div>

@@ -1,6 +1,5 @@
-import Link from "next/link";
 import { SiteHeader } from "@/components/SiteHeader";
-import { ProgramPagesNav } from "@/components/ProgramPagesNav";
+import { ProgramHeader } from "@/components/ProgramHeader";
 import {
   AttestationsClient,
   type AuditableMeasureOption,
@@ -53,43 +52,32 @@ export default async function AttestationsPage({
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto max-w-6xl px-6 py-8">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="label">
-              <Link href={`/programme/${slug}`} className="hover:underline">
-                {program.title}
-              </Link>{" "}
-              / attestations
-            </div>
-            <h1 className="mt-1 flex flex-wrap items-center gap-3 text-2xl font-semibold">
-              Attestations d&apos;auditeurs
-              <span className="rounded-full border border-trait bg-creme-100 px-2 py-0.5 text-xs font-normal text-encre-muted">
-                distinctes des étoiles de popularité
-              </span>
-            </h1>
-          </div>
-          <Link href={`/programme/${slug}`} className="btn">
-            ← Programme
-          </Link>
+      <ProgramHeader
+        program={program}
+        active="attestations"
+        role={role}
+        previewToken={preview}
+      />
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+        <div className="mb-5">
+          <h1 className="text-lg font-semibold text-encre">
+            Attestations d&apos;auditeurs
+          </h1>
+          <p className="mt-0.5 text-xs text-encre-muted">
+            Avis sourcés sur le chiffrage budgétaire et écologique, indépendants des étoiles de popularité.
+          </p>
         </div>
 
-        <div className="mt-4 border-y border-trait py-3">
-          <ProgramPagesNav slug={slug} active="attestations" />
-        </div>
-
-        <div className="mt-6">
-          <AttestationsClient
-            programId={program.id}
-            slug={slug}
-            currentUserId={userId}
-            canAudit={canAudit}
-            initialAttestations={attestations}
-            measures={measures}
-            defaultTargetType={defaultTargetType}
-            defaultTargetId={targetId}
-          />
-        </div>
+        <AttestationsClient
+          programId={program.id}
+          slug={slug}
+          currentUserId={userId}
+          canAudit={canAudit}
+          initialAttestations={attestations}
+          measures={measures}
+          defaultTargetType={defaultTargetType}
+          defaultTargetId={targetId}
+        />
       </main>
     </>
   );

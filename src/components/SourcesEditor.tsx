@@ -121,7 +121,7 @@ export function SourcesList({ sources }: { sources?: Source[] }) {
             key={i}
             className="inline-flex items-center rounded border border-trait bg-creme-100 px-2 py-0.5 text-[11px] text-encre-muted"
           >
-            📎 {s.label}
+            {s.label}
           </span>
         );
       })}

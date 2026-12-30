@@ -164,7 +164,7 @@ export async function setBlocReferentsAction(input: {
 /** Crée un lien d'invitation partageable `/rejoindre/[code]`. */
 export async function createInvitationLinkAction(input: {
   programId: string;
-  role: "collaborateur" | "referent" | "moderateur" | "contributeur";
+  role: "collaborateur" | "gestionnaire_budget" | "referent" | "moderateur" | "contributeur";
   scopedBlocIds: string[];
   expiresInDays: number;
   maxUses?: number | null;

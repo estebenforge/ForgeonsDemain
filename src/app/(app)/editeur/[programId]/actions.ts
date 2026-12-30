@@ -3,10 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { getStore } from "@/lib/db";
 import {
+  canEditBudget,
   currentUserId,
   requireBlocEditor,
+  requireBudgetEditor,
   requireEditor,
   requireOwner,
+  roleFor,
 } from "@/lib/auth/guards";
 import {
   measureStatusSchema,
@@ -139,7 +142,10 @@ export async function addMeasureRelationAction(input: {
   if (!prog) return { error: "Programme introuvable." };
   const blocId = findBlocIdForNode(prog.blocs, parsed.data.sourceMeasureId);
   if (!blocId) return { error: "Mesure source introuvable." };
-  await requireBlocEditor(input.programId, blocId);
+  const role = await roleFor(input.programId);
+  if (!canEditBudget(role)) {
+    await requireBlocEditor(input.programId, blocId);
+  }
 
   const relation = await store.addMeasureRelation({
     programId: prog.id,
@@ -162,7 +168,10 @@ export async function removeMeasureRelationAction(input: {
   if (!prog) throw new Error("Programme introuvable.");
   const blocId = findBlocIdForNode(prog.blocs, input.sourceMeasureId);
   if (!blocId) throw new Error("Mesure introuvable.");
-  await requireBlocEditor(input.programId, blocId);
+  const role = await roleFor(input.programId);
+  if (!canEditBudget(role)) {
+    await requireBlocEditor(input.programId, blocId);
+  }
 
   await store.removeMeasureRelation(prog.id, input.relationId);
   revalidateProgram(prog.slug);
@@ -290,7 +299,7 @@ export async function saveMacroBudgetAction(input: {
   slug: string;
   macroBudget: MacroBudget;
 }): Promise<{ ok: true }> {
-  await requireEditor(input.programId);
+  await requireBudgetEditor(input.programId);
   await getStore().updateMacroBudget(input.programId, input.macroBudget);
   revalidateProgram(input.slug);
   return { ok: true };

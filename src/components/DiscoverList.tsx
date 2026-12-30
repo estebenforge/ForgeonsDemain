@@ -74,13 +74,11 @@ export function DiscoverList({
             <label htmlFor="discover-search" className="sr-only">
               Rechercher un programme, un parti, une mesure
             </label>
-            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-encre-ghost">
-              ⌕
-            </span>
             <input
               id="discover-search"
               name="q"
-              className="field pl-9"
+              type="search"
+              className="field"
               placeholder="Rechercher un programme, un parti, une mesure…"
               value={q}
               onChange={(e) => setQ(e.target.value)}
@@ -112,22 +110,24 @@ export function DiscoverList({
             className="card block p-5 transition-colors hover:border-encre-muted"
           >
             <div className="flex items-start gap-4">
-              <div className="grid h-12 w-12 shrink-0 place-items-center rounded-lg bg-creme-300 text-encre-faint">
-                ⬡
+              <div className="grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-trait bg-creme-100 font-semibold text-encre-soft">
+                {r.title.trim().charAt(0).toUpperCase()}
               </div>
               <div className="flex-1">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <h3 className="font-semibold">{r.title}</h3>
                   {r.ownerBadge && (
                     <VerifBadge badge={r.ownerBadge} verified={Boolean(r.ownerVerified)} />
                   )}
                 </div>
                 <p className="mt-1 text-sm text-encre-muted">{r.resume}</p>
-                <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+                <div className="mt-3 flex flex-wrap items-center gap-3 text-xs">
                   <StarCount n={r.stars} />
-                  <span className="text-encre-muted">⑂ {r.forks} forks</span>
                   <span className="text-encre-muted">
-                    solde {r.soldeLabel} · 6 axes Budget Vert
+                    {r.forks} fork{r.forks > 1 ? "s" : ""}
+                  </span>
+                  <span className="text-encre-muted">
+                    Solde {r.soldeLabel} · 6 axes Budget Vert
                   </span>
                   <span className="text-encre-ghost">
                     {r.nbBlocs} bloc{r.nbBlocs > 1 ? "s" : ""} · {r.nbMesures} mesure

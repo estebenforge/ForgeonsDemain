@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getStore } from "@/lib/db";
 import {
-  canEdit,
+  canEditBudget,
   canReadProgram,
   requireAuth,
   roleFor,
@@ -35,8 +35,11 @@ export async function quickUpdateMeasureBudgetAction(input: {
   }
 
   const role = await roleFor(parsed.data.programId);
-  if (!canEdit(role)) {
-    return { error: "Seuls le propriétaire et les collaborateurs peuvent modifier le chiffrage officiel." };
+  if (!canEditBudget(role)) {
+    return {
+      error:
+        "Seuls le propriétaire, les collaborateurs et les gestionnaires budget peuvent modifier le chiffrage officiel.",
+    };
   }
 
   await getStore().updateMeasure(parsed.data.programId, parsed.data.measureId, {
@@ -139,9 +142,10 @@ export async function saveProgramScenariosAction(input: {
   }
 
   const role = await roleFor(parsed.data.programId);
-  if (!canEdit(role)) {
+  if (!canEditBudget(role)) {
     return {
-      error: "Seuls le propriétaire et les collaborateurs peuvent modifier les scénarios du programme.",
+      error:
+        "Seuls le propriétaire, les collaborateurs et les gestionnaires budget peuvent modifier les scénarios du programme.",
     };
   }
 

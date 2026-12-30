@@ -6,6 +6,7 @@ import type { MeasureStatus, Role } from "@/types";
 export const ROLE_RANK: Record<Role, number> = {
   proprietaire: 0,
   collaborateur: 1,
+  gestionnaire_budget: 2,
   referent: 2,
   moderateur: 3,
   contributeur: 4,
@@ -15,6 +16,7 @@ export const ROLE_RANK: Record<Role, number> = {
 export const ROLE_LABELS: Record<Role, string> = {
   proprietaire: "Propriétaire",
   collaborateur: "Collaborateur",
+  gestionnaire_budget: "Gestionnaire budget",
   referent: "Référent de bloc",
   moderateur: "Modérateur",
   contributeur: "Contributeur",
@@ -71,15 +73,37 @@ export function canRemoveMember(myRole: Role, targetRole: Role): boolean {
 /** Rôles qu'un acteur peut attribuer à d'autres. */
 export function assignableRoles(myRole: Role): Role[] {
   if (myRole === "proprietaire") {
-    return ["proprietaire", "collaborateur", "referent", "moderateur", "contributeur"];
+    return [
+      "proprietaire",
+      "collaborateur",
+      "gestionnaire_budget",
+      "referent",
+      "moderateur",
+      "contributeur",
+    ];
   }
   if (myRole === "collaborateur") {
-    return ["collaborateur", "referent", "moderateur", "contributeur"];
+    return [
+      "collaborateur",
+      "gestionnaire_budget",
+      "referent",
+      "moderateur",
+      "contributeur",
+    ];
   }
   if (myRole === "moderateur") {
     return ["contributeur"];
   }
   return [];
+}
+
+/** Peut gérer le chiffrage budgétaire officiel, les scénarios macro et les liens financiers. */
+export function canEditBudget(role: Role | null): boolean {
+  return (
+    role === "proprietaire" ||
+    role === "collaborateur" ||
+    role === "gestionnaire_budget"
+  );
 }
 
 /** Peut éditer un bloc précis (propriétaire/collaborateur global, ou référent scopé). */

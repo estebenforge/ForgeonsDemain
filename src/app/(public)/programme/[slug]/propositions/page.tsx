@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { SiteHeader } from "@/components/SiteHeader";
-import { ProgramPagesNav } from "@/components/ProgramPagesNav";
+import { ProgramHeader } from "@/components/ProgramHeader";
 import { getStore } from "@/lib/db";
 import { requireProgramReadBySlug } from "@/lib/auth/guards";
 import type { PropositionState, Role } from "@/types";
@@ -70,28 +70,22 @@ export default async function PropositionsListPage({
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto max-w-4xl px-6 py-8">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="label">
-              <Link href={`/programme/${slug}`} className="hover:underline">
-                {program.title}
-              </Link>{" "}
-              / propositions
-            </div>
-            <h1 className="mt-1 text-2xl font-semibold">Propositions</h1>
-          </div>
-          <Link href={`/programme/${slug}/proposer`} className="btn btn-primary">
-            + Proposer une modification
+      <ProgramHeader
+        program={program}
+        active="propositions"
+        role={role}
+        actions={
+          <Link
+            href={`/programme/${slug}/proposer`}
+            className="btn px-3 py-1.5 text-xs"
+          >
+            + Nouvelle proposition
           </Link>
-        </div>
-
-        <div className="mt-4">
-          <ProgramPagesNav slug={slug} active="propositions" />
-        </div>
-
+        }
+      />
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         {/* Propositions actives */}
-        <section className="mt-6">
+        <section>
           <div className="label mb-2">En cours ({active.length})</div>
           <div className="card divide-y divide-trait">
             {active.length === 0 && (
@@ -123,7 +117,7 @@ export default async function PropositionsListPage({
                       </Link>
                       <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-encre-muted">
                         <span>{p.createdLabel}</span>
-                        {p.stars ? <span>❤ {p.stars}</span> : null}
+                        {p.stars ? <span>★ {p.stars}</span> : null}
                         {p.avant && <span className="line-through opacity-60">{p.avant}</span>}
                         {p.apres && <span>→ {p.apres}</span>}
                       </div>
@@ -139,7 +133,7 @@ export default async function PropositionsListPage({
                       {canVote && (
                         <form action={putToVoteAction.bind(null, { id: p.id, slug })}>
                           <button className="btn px-3 py-1 text-xs border-or-border text-or hover:bg-or-bg/50">
-                            ▶ Mettre au vote
+                            Mettre au vote
                           </button>
                         </form>
                       )}
@@ -147,12 +141,12 @@ export default async function PropositionsListPage({
                         <>
                           <form action={acceptPropositionAction.bind(null, { id: p.id, slug })}>
                             <button className="btn btn-primary px-3 py-1 text-xs">
-                              ✓ Accepter
+                              Accepter
                             </button>
                           </form>
                           <form action={refusePropositionAction.bind(null, { id: p.id, slug })}>
                             <button className="btn px-3 py-1 text-xs border-conteste-border text-conteste hover:bg-conteste-bg/50">
-                              ✕ Refuser
+                              Refuser
                             </button>
                           </form>
                         </>

@@ -48,11 +48,28 @@ export async function PATCH(
   const blocId = findBlocIdForMeasure(readAccess.program, measureId);
   if (!blocId) return apiError("Mesure introuvable dans ce programme.", 404);
 
-  const editAccess = await requireApiBlocEditor(id, authRes.user, blocId);
-  if ("response" in editAccess) return editAccess.response;
-
   const parsed = await parseJsonBody(request, patchMeasureSchema);
   if (!parsed.ok) return parsed.response;
+
+  const isBudgetManager = readAccess.role === "gestionnaire_budget";
+  if (isBudgetManager) {
+    const hasEditorialField =
+      parsed.data.title !== undefined ||
+      parsed.data.body !== undefined ||
+      parsed.data.status !== undefined ||
+      parsed.data.smart !== undefined;
+    if (hasEditorialField) {
+      return apiError(
+        "Accès refusé : le rôle gestionnaire budget ne peut modifier que le chiffrage budgétaire, l'écologie et les sources.",
+        403,
+      );
+    }
+    await getStore().updateMeasure(readAccess.program.id, measureId, parsed.data);
+    return apiJson({ ok: true, measureId, updated: parsed.data });
+  }
+
+  const editAccess = await requireApiBlocEditor(id, authRes.user, blocId);
+  if ("response" in editAccess) return editAccess.response;
 
   await getStore().updateMeasure(editAccess.program.id, measureId, parsed.data);
   return apiJson({ ok: true, measureId, updated: parsed.data });

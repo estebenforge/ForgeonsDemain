@@ -90,7 +90,7 @@ export function ComparerClient({
                     : "border-trait bg-creme-50 text-encre-soft hover:border-encre-muted"
                 }`}
               >
-                {p.visibility === "prive" ? "🔒 " : ""}
+                {p.visibility === "prive" ? "Privé · " : ""}
                 {p.title} ({p.measuresCount} mes.)
               </button>
             );
@@ -182,7 +182,7 @@ export function ComparerClient({
           {selected[0]?.ecoAxes.length > 0 && (
             <div className="mt-6">
               <div className="label mb-2">
-                Budget Vert — 6 axes (mesures 🟢 Favorable / 🟡 Mixte / 🔴 Défavorable)
+                Budget Vert — 6 axes (Favorable / Mixte / Défavorable)
               </div>
               <table className="w-full text-left text-xs">
                 <thead>
@@ -203,9 +203,15 @@ export function ComparerClient({
                         const a = p.ecoAxes[idx];
                         return (
                           <td key={p.id} className="px-3 py-1.5 font-mono text-[11px]">
-                            <span className="text-verifie">🟢 {a?.favorable ?? 0}</span>{" "}
-                            <span className="text-or">🟡 {a?.mixte ?? 0}</span>{" "}
-                            <span className="text-conteste">🔴 {a?.defavorable ?? 0}</span>
+                            <span className="rounded bg-capital-biodiv/15 px-1.5 py-0.5 text-capital-biodiv">
+                              +{a?.favorable ?? 0}
+                            </span>{" "}
+                            <span className="rounded bg-or-bg px-1.5 py-0.5 text-or">
+                              ±{a?.mixte ?? 0}
+                            </span>{" "}
+                            <span className="rounded bg-conteste-bg px-1.5 py-0.5 text-conteste">
+                              −{a?.defavorable ?? 0}
+                            </span>
                           </td>
                         );
                       })}

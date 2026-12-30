@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SiteHeader } from "@/components/SiteHeader";
+import { ProgramHeader } from "@/components/ProgramHeader";
 import { getStore } from "@/lib/db";
 import { canModerateThreads, requireProgramReadBySlug } from "@/lib/auth/guards";
 import {
@@ -50,22 +51,28 @@ export default async function ThreadDetailPage({
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto max-w-4xl px-6 py-8">
-        <div className="label">
-          <Link href={`/programme/${slug}`} className="hover:underline">
-            {program.title}
-          </Link>{" "}
-          /{" "}
+      <ProgramHeader
+        program={program}
+        active="debats"
+        role={role}
+        subCrumb={{
+          backHref: `/programme/${slug}/debats?scope=${thread.scope}`,
+          backLabel: "Débats",
+          label: thread.title.slice(0, 48),
+        }}
+      />
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+        <div className="mb-4">
           <Link
             href={`/programme/${slug}/debats?scope=${thread.scope}`}
-            className="hover:underline"
+            className="text-xs text-encre-muted hover:text-encre hover:underline"
           >
-            Débats ({thread.scope === "interne" ? "atelier interne" : "publics"})
+            ← Retour aux débats
           </Link>
         </div>
 
         {/* En-tête du fil */}
-        <article className="card mt-3 p-6">
+        <article className="card max-w-4xl p-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2 text-xs">
               {thread.pinned && (
@@ -156,7 +163,7 @@ export default async function ThreadDetailPage({
         </article>
 
         {/* Réponses */}
-        <section className="mt-6 space-y-3">
+        <section className="mt-6 max-w-4xl space-y-3">
           <div className="label">Réponses ({comments.length})</div>
           {comments.map((c) => (
             <div key={c.id} className="card p-4">

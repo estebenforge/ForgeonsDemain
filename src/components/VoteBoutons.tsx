@@ -60,7 +60,7 @@ export function VoteBoutons({
               : "border-verifie/40 text-verifie hover:bg-verifie/10 disabled:opacity-50"
           }`}
         >
-          👍 Pour
+          Pour
           {oui > 0 && (
             <span className="ml-1.5 text-xs opacity-80">({oui})</span>
           )}
@@ -74,7 +74,7 @@ export function VoteBoutons({
               : "border-conteste/40 text-conteste hover:bg-conteste/10 disabled:opacity-50"
           }`}
         >
-          👎 Contre
+          Contre
           {non > 0 && (
             <span className="ml-1.5 text-xs opacity-80">({non})</span>
           )}

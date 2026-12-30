@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import type { z } from "zod";
 import { getStore } from "@/lib/db";
-import { canEditBloc } from "@/lib/permissions";
+import { canEditBloc, canEditBudget } from "@/lib/permissions";
 import type { Program, Role, User } from "@/types";
 
 function canEditRole(role: Role | null): boolean {
@@ -129,6 +129,23 @@ export async function requireApiProgramEditor(
     return {
       response: apiError(
         "Accès refusé : rôle propriétaire ou collaborateur requis.",
+        403,
+      ),
+    };
+  }
+  return { program: access.program, role: access.role! };
+}
+
+export async function requireApiBudgetEditor(
+  idOrSlug: string,
+  user: User,
+): Promise<{ program: Program; role: Role } | { response: NextResponse }> {
+  const access = await getApiProgramReadAccess(idOrSlug, user);
+  if ("response" in access) return access;
+  if (!canEditBudget(access.role)) {
+    return {
+      response: apiError(
+        "Accès refusé : rôle propriétaire, collaborateur ou gestionnaire budget requis.",
         403,
       ),
     };

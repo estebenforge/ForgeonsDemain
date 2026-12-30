@@ -428,6 +428,7 @@ function mapDomainRole(role: string): Role {
   if (
     role === "proprietaire" ||
     role === "collaborateur" ||
+    role === "gestionnaire_budget" ||
     role === "referent" ||
     role === "moderateur" ||
     role === "contributeur" ||

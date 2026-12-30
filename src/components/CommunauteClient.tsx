@@ -27,6 +27,8 @@ export interface MemberRow {
 const ROLE_DESCRIPTIONS: Record<Role, string> = {
   proprietaire: "Contrôle total : rôles, visibilité, règles de vote, suppression",
   collaborateur: "Édite tout le programme, gère les commissions et valide les propositions",
+  gestionnaire_budget:
+    "Pilote le chiffrage budgétaire officiel, les scénarios macroéconomiques et les liens de financement, sans modifier le texte politique",
   referent: "Pilote une ou plusieurs commissions : édite uniquement ses Blocs assignés",
   moderateur: "Modère les débats, met les propositions au vote et invite des contributeurs",
   contributeur: "Participe aux débats internes, propose et vote sur les propositions",
@@ -36,10 +38,11 @@ const ROLE_DESCRIPTIONS: Record<Role, string> = {
 const ROLE_COLORS: Record<Role, string> = {
   proprietaire: "bg-encre text-creme-50 border-encre",
   collaborateur: "bg-verifie/10 text-verifie border-verifie/40",
+  gestionnaire_budget: "bg-or-bg text-or border-or-border",
   referent: "bg-capital-eau/10 text-capital-eau border-capital-eau/40",
-  moderateur: "bg-or/10 text-or border-or/40",
+  moderateur: "bg-creme-200 text-encre-soft border-trait",
   contributeur: "bg-capital-biodiv/10 text-capital-biodiv border-capital-biodiv/40",
-  auditeur: "bg-creme-200 text-encre-muted border-trait",
+  auditeur: "bg-creme-100 text-encre-muted border-trait",
 };
 
 export function CommunauteClient({
@@ -73,7 +76,7 @@ export function CommunauteClient({
   const [inviteRole, setInviteRole] = useState<Role>("contributeur");
 
   const [linkRole, setLinkRole] = useState<
-    "collaborateur" | "referent" | "moderateur" | "contributeur"
+    "collaborateur" | "gestionnaire_budget" | "referent" | "moderateur" | "contributeur"
   >("contributeur");
   const [linkBlocIds, setLinkBlocIds] = useState<string[]>([]);
   const [linkDays, setLinkDays] = useState(7);
@@ -404,6 +407,7 @@ export function CommunauteClient({
                   setLinkRole(
                     e.target.value as
                       | "collaborateur"
+                      | "gestionnaire_budget"
                       | "referent"
                       | "moderateur"
                       | "contributeur",
@@ -736,6 +740,7 @@ export function CommunauteClient({
             [
               "proprietaire",
               "collaborateur",
+              "gestionnaire_budget",
               "referent",
               "moderateur",
               "contributeur",

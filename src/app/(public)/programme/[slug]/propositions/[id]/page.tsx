@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SiteHeader } from "@/components/SiteHeader";
+import { ProgramHeader } from "@/components/ProgramHeader";
 import { AttestationPills } from "@/components/ui";
 import { getStore } from "@/lib/db";
 import { requireProgramReadBySlug } from "@/lib/auth/guards";
@@ -88,18 +89,26 @@ export default async function PropositionPage({
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto max-w-4xl px-6 py-8">
-        <div className="label">
-          <Link href={`/programme/${slug}`} className="hover:underline">
-            {program.title}
-          </Link>{" "}
-          /{" "}
-          <Link href={`/programme/${slug}/propositions`} className="hover:underline">
-            propositions
-          </Link>{" "}
-          / #{prop.number}
+      <ProgramHeader
+        program={program}
+        active="propositions"
+        role={role}
+        subCrumb={{
+          backHref: `/programme/${slug}/propositions`,
+          backLabel: "Propositions",
+          label: `#${prop.number}`,
+        }}
+      />
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+        <div className="mb-3">
+          <Link
+            href={`/programme/${slug}/propositions`}
+            className="text-xs text-encre-muted hover:text-encre hover:underline"
+          >
+            ← Retour aux propositions
+          </Link>
         </div>
-        <h1 className="mt-1 flex flex-wrap items-center gap-2 text-2xl font-semibold">
+        <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold">
           Proposition #{prop.number}
           <span className="text-base font-normal text-encre-muted">
             {KIND_LABEL[prop.kind]} · « {prop.targetLabel} »
@@ -178,7 +187,7 @@ export default async function PropositionPage({
               <div className="label mb-1">Crédibilité</div>
               <AttestationPills a={prop.attestations} />
               {prop.stars ? (
-                <div className="mt-1 text-xs text-encre-muted">❤ {prop.stars} soutiens</div>
+                <div className="mt-1 text-xs text-encre-muted">★ {prop.stars} soutiens</div>
               ) : null}
             </div>
 
@@ -202,7 +211,7 @@ export default async function PropositionPage({
           <section className="card bg-creme-100 p-5">
             <div className="label">Décision</div>
             <p className="mt-2 text-xs text-encre-muted">
-              ⚠ Pas de fusion automatique — un collaborateur ou propriétaire décide.
+              Pas de fusion automatique — un collaborateur ou propriétaire décide.
             </p>
 
             {open ? (

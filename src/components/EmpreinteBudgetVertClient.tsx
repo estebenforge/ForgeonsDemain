@@ -128,7 +128,7 @@ export function EmpreinteBudgetVertClient({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2 text-sm text-encre-soft">
-              <span className="label">Budget Vert v2</span>
+              <span className="label">Méthodologie</span>
               <span>
                 <b>6 axes environnementaux</b> alignés sur les <b>9 limites planétaires</b> (PLF
                 Budget Vert / I4CE / Taxonomie UE).
@@ -173,7 +173,7 @@ export function EmpreinteBudgetVertClient({
       <section>
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
           <div>
-            <div className="label">Étage 1 — Matrice Budget Vert (6 axes non compensables)</div>
+            <div className="label">Matrice Budget Vert — 6 axes environnementaux</div>
             <p className="mt-0.5 text-xs text-encre-muted">
               Une même mesure peut être favorable sur un axe et défavorable sur un autre : elle
               apparaît séparément sur chacun d&apos;eux.

@@ -67,7 +67,7 @@ export function ProgramBlocsView({
   slug: string;
   blocs: Bloc[];
   starredMeasureIds?: string[];
-  pagesNav: ReactNode;
+  pagesNav?: ReactNode;
   aside: ReactNode;
 }) {
   const [activeId, setActiveId] = useState(blocs[0]?.id ?? "");
@@ -140,21 +140,27 @@ export function ProgramBlocsView({
 
   return (
     <>
-      {/* Navigation blocs + recherche transversale + pages */}
-      <div className="mt-6 space-y-3 border-y border-trait py-4">
+      {/* Navigation blocs + recherche transversale */}
+      <div className="space-y-3 border-b border-trait pb-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          {pagesNav}
+          {pagesNav ? (
+            pagesNav
+          ) : (
+            <div className="label">
+              {blocs.length} bloc{blocs.length > 1 ? "s" : ""} · {totalMeasuresCount} mesure
+              {totalMeasuresCount > 1 ? "s" : ""}
+            </div>
+          )}
           <input
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={`Rechercher parmi les ${totalMeasuresCount} mesures…`}
-            className="w-full rounded-md border border-trait bg-creme-50 px-3 py-1.5 text-xs sm:w-72"
+            className="w-full rounded-md border border-trait bg-surface px-3 py-1.5 text-xs sm:w-72"
           />
         </div>
         {!searchHits && (
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="label mr-1">Blocs ({blocs.length})</span>
             {blocs.map((b) => {
               const bCount = b.chapters.reduce(
                 (ca, c) => ca + c.intentions.reduce((ia, i) => ia + i.measures.length, 0),
@@ -309,12 +315,7 @@ export function ProgramBlocsView({
                   {chapter.intentions.map((intention) => (
                     <div key={intention.id} className="mt-4">
                       <h3 className="flex flex-wrap items-center justify-between gap-2 text-lg font-medium">
-                        <span className="flex items-center gap-2">
-                          Intention — {intention.title}
-                          <span className="font-mono text-xs text-encre-ghost">
-                            ⧉ réf intention
-                          </span>
-                        </span>
+                        <span>{intention.title}</span>
                         <ForkButton
                           sourceSlug={slug}
                           nodeId={intention.id}
@@ -437,7 +438,7 @@ function MeasureCard({
             className="rounded border border-trait bg-creme-100 px-2 py-0.5 text-xs text-encre-muted hover:bg-creme-200"
             title="Voir le détail"
           >
-            ↗ Lire
+            Détail
           </button>
         </div>
       </div>
@@ -446,23 +447,24 @@ function MeasureCard({
       <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
         <Link
           href={`/programme/${slug}/mesure/${measure.id}`}
-          className="font-mono text-encre-ghost hover:text-encre hover:underline"
-          title="Permalien de cette mesure"
+          className="text-encre-muted hover:text-encre hover:underline"
+          title="Ouvrir la fiche complète de cette mesure"
         >
-          🔗 /mesure/{measure.id.slice(0, 12)}
+          Fiche mesure
         </Link>
+        <span className="text-trait">·</span>
         <ForkButton sourceSlug={slug} nodeId={measure.id} kind="measure" />
         <Link
           href={`/programme/${slug}/debats?targetType=measure&targetId=${measure.id}`}
           className="btn px-2 py-1 text-xs"
         >
-          💬 Débattre
+          Débattre
         </Link>
         <Link
           href={`/programme/${slug}/proposer?kind=modifier-mesure&measureId=${measure.id}`}
           className="btn px-2 py-1 text-xs"
         >
-          ✎ Proposer une modif
+          Proposer une modif
         </Link>
         <AttestationPills a={measure.attestations} />
       </div>
@@ -535,7 +537,7 @@ function MeasureModal({
 
           {measure.smart && (
             <div className="rounded-lg border border-trait bg-creme-100 p-4 text-sm">
-              <div className="label mb-2">◎ Objectif SMART</div>
+              <div className="label mb-2">Objectif mesurable (SMART)</div>
               <div className="space-y-1 text-encre-soft">
                 <div>
                   <span className="text-encre-muted">Indicateur :</span> {measure.smart.indicateur}
@@ -556,10 +558,10 @@ function MeasureModal({
             </div>
           )}
 
-          {/* Double chiffrage v2 */}
+          {/* Double chiffrage */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="rounded-lg border border-trait p-4">
-              <div className="label mb-2">Budget v2 (€)</div>
+              <div className="label mb-2">Budget (€)</div>
               <div className="font-mono text-sm font-semibold">
                 {formatMeasureBudgetLine(inputV2.budget)}
               </div>
@@ -630,7 +632,7 @@ function MeasureModal({
               className="btn px-2.5 py-1 text-xs"
               onClick={onClose}
             >
-              🔗 Ouvrir le permalien
+              Ouvrir la fiche complète
             </Link>
             <ForkButton sourceSlug={slug} nodeId={measure.id} kind="measure" />
             <Link
@@ -638,7 +640,7 @@ function MeasureModal({
               className="btn px-2 py-1 text-xs"
               onClick={onClose}
             >
-              ✎ Proposer une modif
+              Proposer une modif
             </Link>
           </div>
         </div>

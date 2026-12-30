@@ -30,7 +30,7 @@ export default async function ApiSettingsPage() {
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto max-w-4xl space-y-6 px-6 py-8">
+      <main className="mx-auto max-w-6xl space-y-6 px-4 py-8 sm:px-6">
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="label">Paramètres / API REST v1</div>

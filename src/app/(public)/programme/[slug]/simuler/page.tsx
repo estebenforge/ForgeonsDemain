@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { SiteHeader } from "@/components/SiteHeader";
+import { ProgramHeader } from "@/components/ProgramHeader";
 import { CitizenBudgetCreateForm } from "@/components/CitizenBudgetCreateForm";
 import { getStore } from "@/lib/db";
 import { requireProgramReadBySlug } from "@/lib/auth/guards";
@@ -15,7 +16,7 @@ export default async function SimulerPage({
 }) {
   const { slug } = await params;
   const store = getStore();
-  const { program, userId } = await requireProgramReadBySlug(slug);
+  const { program, role, userId } = await requireProgramReadBySlug(slug);
   const budgets = await store.listCitizenBudgets(program.id);
 
   // Enrichir avec le rôle de l'utilisateur courant sur chaque simulation
@@ -33,21 +34,15 @@ export default async function SimulerPage({
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto max-w-4xl px-6 py-8">
-        {/* Breadcrumb */}
-        <div className="label mb-1">
-          <Link href={`/programme/${slug}`} className="hover:underline">
-            {program.title}
-          </Link>{" "}
-          / Chiffrer ce programme
-        </div>
-        <h1 className="text-2xl font-semibold">Simulations citoyennes</h1>
-        <p className="mt-2 max-w-2xl text-sm text-encre-muted">
-          Chaque citoyen peut créer sa propre évaluation de ce programme — chiffrage
-          budgétaire alternatif mesure par mesure, qualification Budget Vert (6 axes /
-          9 limites planétaires) et indicateurs physiques. Les simulations sont
-          publiques et indépendantes du programme officiel.
-        </p>
+      <ProgramHeader program={program} active="simuler" role={role} />
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+        <div className="max-w-4xl">
+          <h1 className="text-lg font-semibold text-encre">Simulations citoyennes</h1>
+          <p className="mt-1 max-w-2xl text-xs text-encre-muted">
+            Chaque citoyen peut créer sa propre évaluation de ce programme — chiffrage
+            budgétaire alternatif mesure par mesure et qualification écologique sur les 6 axes.
+            Les simulations sont publiques et indépendantes du budget officiel.
+          </p>
 
         {/* Ma simulation (accès rapide) */}
         {myBudget && (
@@ -119,6 +114,7 @@ export default async function SimulerPage({
               ))}
             </div>
           )}
+        </div>
         </div>
       </main>
     </>

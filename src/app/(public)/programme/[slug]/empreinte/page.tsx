@@ -1,6 +1,5 @@
-import Link from "next/link";
 import { SiteHeader } from "@/components/SiteHeader";
-import { ProgramPagesNav } from "@/components/ProgramPagesNav";
+import { ProgramHeader } from "@/components/ProgramHeader";
 import {
   EmpreinteBudgetVertClient,
   type CitizenEmpreinteDiffItem,
@@ -11,7 +10,8 @@ import {
   type MeasureForCompare,
 } from "@/components/MesureCompareClient";
 import { getStore } from "@/lib/db";
-import { requireProgramReadBySlug } from "@/lib/auth/guards";
+import { canEdit, requireProgramReadBySlug } from "@/lib/auth/guards";
+import { canEditBudget } from "@/lib/permissions";
 import { DEFAULT_MACRO } from "@/lib/chiffrage/macro";
 import {
   budgetAnnualizedSignedEur,
@@ -22,28 +22,51 @@ import {
   programToCostingInputsV2,
 } from "@/lib/chiffrage/v2";
 import { flattenMeasures } from "@/lib/derived";
+import type { Program } from "@/types";
 
 export const dynamic = "force-dynamic";
 
-// Écran 04 — Empreinte écologique v2 (Budget Vert 6 axes / 9 limites planétaires + Physique Étage 2).
-// Fonctionne sur TOUS les programmes, sans score unique ni compensation entre axes.
 export default async function EmpreintePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ draft?: string; preview?: string }>;
 }) {
   const { slug } = await params;
+  const { draft, preview } = await searchParams;
   const store = getStore();
-  const { program } = await requireProgramReadBySlug(slug);
+  const { program, role, isPreviewMode } = await requireProgramReadBySlug(
+    slug,
+    preview,
+  );
+
+  const canSeeDraft = canEdit(role) || canEditBudget(role) || isPreviewMode;
+  const wantsDraft = draft === "1" && canSeeDraft;
+
+  const publishedSnapshot =
+    !wantsDraft && program.publishedVersionId
+      ? await store.getVersion(program.publishedVersionId)
+      : null;
+
+  const displayProgram: Program = publishedSnapshot
+    ? {
+        ...program,
+        version: publishedSnapshot.version,
+        blocs: publishedSnapshot.blocs,
+        avantPropos: publishedSnapshot.avantPropos,
+        macroBudget: publishedSnapshot.macroBudget ?? program.macroBudget,
+      }
+    : program;
 
   const citizenBudgets = await store.listCitizenBudgets(program.id);
-  const macro = program.macroBudget ?? DEFAULT_MACRO;
+  const macro = displayProgram.macroBudget ?? DEFAULT_MACRO;
   const macroV2 = macroLegacyToV2(macro);
 
-  const officialInputs = programToCostingInputsV2(program);
+  const officialInputs = programToCostingInputsV2(displayProgram);
   const officialEmpreinte = computeEmpreinteV2(officialInputs);
 
-  const measureContexts = flattenMeasures(program);
+  const measureContexts = flattenMeasures(displayProgram);
   const contextById = new Map(measureContexts.map((mc) => [mc.measure.id, mc]));
 
   const citizenDiffs: CitizenEmpreinteDiffItem[] = citizenBudgets.map((cb) => {
@@ -57,7 +80,6 @@ export default async function EmpreintePage({
     };
   });
 
-  // Données pour la comparaison physique mesure par mesure
   const measuresForCompare: MeasureForCompare[] = officialInputs.map((m) => {
     const mc = contextById.get(m.measureId);
     return {
@@ -88,39 +110,34 @@ export default async function EmpreintePage({
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto max-w-6xl px-6 py-8">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="label">
-              <Link href={`/programme/${slug}`} className="hover:underline">
-                {program.title}
-              </Link>{" "}
-              / empreinte
-            </div>
-            <h1 className="mt-1 flex flex-wrap items-center gap-3 text-2xl font-semibold">
-              Empreinte écologique
-              <span className="rounded-full border border-trait bg-creme-100 px-2 py-0.5 text-xs font-normal text-encre-muted">
-                6 axes Budget Vert · 9 limites planétaires · aucun score unique
-              </span>
-            </h1>
-          </div>
-          <Link href={`/programme/${slug}/budget`} className="btn">
-            ↔ Comparer au Budget
-          </Link>
+      <ProgramHeader
+        program={program}
+        active="empreinte"
+        role={role}
+        displayVersion={displayProgram.version}
+        isViewingPublished={Boolean(publishedSnapshot)}
+        wantsDraft={wantsDraft}
+        isPreviewMode={isPreviewMode}
+        previewToken={preview}
+        draftSwitchBasePath={`/programme/${program.slug}/empreinte`}
+      />
+
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+        <div className="mb-5">
+          <h1 className="text-lg font-semibold text-encre">
+            Évaluation écologique — Budget Vert
+          </h1>
+          <p className="mt-0.5 text-xs text-encre-muted">
+            6 axes environnementaux suivis séparément, sans compensation entre axes ni score unique.
+          </p>
         </div>
 
-        <div className="mt-4">
-          <ProgramPagesNav slug={slug} active="empreinte" />
-        </div>
-
-        <div className="mt-6">
-          <EmpreinteBudgetVertClient
-            slug={slug}
-            officialMeasures={officialInputs}
-            officialEmpreinte={officialEmpreinte}
-            citizenDiffs={citizenDiffs}
-          />
-        </div>
+        <EmpreinteBudgetVertClient
+          slug={slug}
+          officialMeasures={officialInputs}
+          officialEmpreinte={officialEmpreinte}
+          citizenDiffs={citizenDiffs}
+        />
 
         {citizensForCompare.length > 0 && (
           <MesureCompareClient

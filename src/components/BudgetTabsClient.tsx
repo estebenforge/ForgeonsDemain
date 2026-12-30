@@ -59,43 +59,42 @@ export function BudgetTabsClient({
 
   return (
     <div>
-      {/* Barre d'onglets */}
-      <div className="mt-6 flex flex-wrap items-center gap-1 overflow-x-auto border-b border-trait pb-0">
-        <Tab
-          label="Officiel"
-          badge="◎"
-          active={activeTab === "officiel"}
-          onClick={() => setActiveTab("officiel")}
-        />
-        {citizenSummaries.map((s) => (
-          <Tab
-            key={s.id}
-            label={s.title}
-            badge={pinnedId === s.id ? "★" : undefined}
-            active={activeTab === s.id}
-            onClick={() => setActiveTab(s.id)}
-          />
-        ))}
-        {citizenSummaries.length === 0 && (
-          <span className="px-3 pb-2 text-xs text-encre-ghost">
-            Aucune simulation citoyenne —{" "}
-            <Link href={`/programme/${slug}/simuler`} className="underline hover:text-encre">
-              en créer une
-            </Link>
-          </span>
-        )}
-        {citizenSummaries.length > 0 && (
-          <Link
-            href={`/programme/${slug}/simuler`}
-            className="mb-2 ml-auto rounded border border-trait bg-creme-100 px-2 py-1 text-xs text-encre-muted hover:bg-creme-200"
+      {/* Sélecteur d'onglets affiché uniquement lorsqu'il existe au moins une simulation citoyenne */}
+      {citizenSummaries.length > 0 && (
+        <div className="mb-6 flex flex-wrap items-center gap-1.5 border-b border-trait pb-3">
+          <button
+            type="button"
+            onClick={() => setActiveTab("officiel")}
+            className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              activeTab === "officiel"
+                ? "bg-encre text-creme-50"
+                : "border border-trait bg-surface text-encre-soft hover:text-encre"
+            }`}
           >
-            + Nouvelle simulation
-          </Link>
-        )}
-      </div>
+            Budget officiel
+          </button>
+          {citizenSummaries.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => setActiveTab(s.id)}
+              className={`flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                activeTab === s.id
+                  ? "bg-encre text-creme-50"
+                  : "border border-trait bg-surface text-encre-soft hover:text-encre"
+              }`}
+            >
+              {pinnedId === s.id && (
+                <span className={activeTab === s.id ? "text-or-bg" : "text-or"}>★</span>
+              )}
+              <span className="max-w-[160px] truncate">{s.title}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Contenu officiel */}
-      <div className={activeTab === "officiel" ? "mt-6" : "hidden"}>
+      <div className={activeTab === "officiel" ? "" : "hidden"}>
         {officialContent}
 
         {/* Simulations citoyennes résumées sous le budget officiel */}
@@ -139,32 +138,6 @@ export function BudgetTabsClient({
         </div>
       )}
     </div>
-  );
-}
-
-function Tab({
-  label,
-  badge,
-  active,
-  onClick,
-}: {
-  label: string;
-  badge?: string;
-  active: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className={`flex items-center gap-1.5 rounded-t border-b-2 px-4 py-2 text-sm transition-colors ${
-        active
-          ? "border-encre bg-surface font-medium text-encre"
-          : "border-transparent text-encre-muted hover:border-encre-ghost hover:text-encre"
-      }`}
-    >
-      {badge && <span className={active ? "text-or" : "text-encre-ghost"}>{badge}</span>}
-      <span className="max-w-[140px] truncate">{label}</span>
-    </button>
   );
 }
 
@@ -277,7 +250,7 @@ function CitizenDetail({
         </div>
         <div className="flex gap-2">
           <Link href={`/programme/${slug}/simuler/${summary.id}`} className="btn px-3 py-2 text-sm">
-            ✎ Ouvrir la simulation
+            Ouvrir la simulation
           </Link>
           {isOwner && (
             <button

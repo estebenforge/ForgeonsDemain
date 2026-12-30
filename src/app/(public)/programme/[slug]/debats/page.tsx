@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { SiteHeader } from "@/components/SiteHeader";
-import { ProgramPagesNav } from "@/components/ProgramPagesNav";
+import { ProgramHeader } from "@/components/ProgramHeader";
 import { getStore } from "@/lib/db";
 import { requireProgramReadBySlug } from "@/lib/auth/guards";
 import { flattenMeasures } from "@/lib/derived";
@@ -78,20 +78,10 @@ export default async function DebatsPage({
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto max-w-6xl px-6 py-8">
-        <div className="label">
-          <Link href={`/programme/${slug}`} className="hover:underline">
-            {program.title}
-          </Link>{" "}
-          / débats & forum
-        </div>
-        <div className="mt-1 flex flex-wrap items-center justify-between gap-4">
-          <h1 className="text-2xl font-semibold">Forum & Débats</h1>
-          <ProgramPagesNav slug={slug} active="debats" />
-        </div>
-
+      <ProgramHeader program={program} active="debats" role={role} />
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         {/* Sélecteur Atelier interne vs Débats publics */}
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             {program.visibility === "public" && (
               <Link
@@ -191,7 +181,7 @@ export default async function DebatsPage({
                         )}
                       </div>
                       <span className="text-xs text-encre-muted">
-                        💬 {t.commentCount ?? 0}
+                        {t.commentCount ?? 0} réponse{(t.commentCount ?? 0) > 1 ? "s" : ""}
                       </span>
                     </div>
                     <h2 className="mt-2 font-semibold">{t.title}</h2>

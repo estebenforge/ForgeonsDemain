@@ -27,6 +27,7 @@ export interface User {
 export type Role =
   | "proprietaire"
   | "collaborateur"
+  | "gestionnaire_budget"
   | "referent"
   | "moderateur"
   | "contributeur"

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import ecologieMethodoV2 from "../../../../../../../methodologie/v2/ecologie.json";
 import { SiteHeader } from "@/components/SiteHeader";
+import { ProgramHeader } from "@/components/ProgramHeader";
 import { StarButton } from "@/components/StarButton";
 import { ForkButton } from "@/components/ForkButton";
 import { KeyMeasureTag, VerifBadge } from "@/components/ui";
@@ -85,7 +86,7 @@ export default async function MeasurePermalinkPage({
   const { slug, measureId } = await params;
   const { preview } = await searchParams;
   const store = getStore();
-  const { program, userId } = await requireProgramReadBySlug(slug, preview);
+  const { program, role, userId } = await requireProgramReadBySlug(slug, preview);
 
   const allMeasures = flattenMeasures(program);
   const mc = allMeasures.find((x) => x.measure.id === measureId);
@@ -105,54 +106,66 @@ export default async function MeasurePermalinkPage({
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto max-w-4xl px-6 py-8">
-        {/* Fil d'Ariane */}
-        <div className="label flex flex-wrap items-center gap-1">
-          <Link href={`/programme/${slug}`} className="hover:underline">
-            {program.title}
-          </Link>
-          <span>/</span>
-          <span>{bloc.title}</span>
-          <span>/</span>
-          <span>{chapter.title}</span>
-        </div>
-
-        {/* Titre & actions */}
-        <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              {isKey && <KeyMeasureTag />}
-              <span className="rounded-full border border-trait bg-creme-100 px-2 py-0.5 text-xs text-encre-muted">
-                Intention : {intention.title}
-              </span>
+      <ProgramHeader
+        program={program}
+        active="programme"
+        role={role}
+        previewToken={preview}
+        subCrumb={{
+          label: measure.title.length > 52 ? `${measure.title.slice(0, 52)}…` : measure.title,
+        }}
+      />
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+        <div className="max-w-4xl">
+          {/* Fil d'Ariane interne à l'arbre */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-encre-muted">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Link href={`/programme/${slug}`} className="hover:text-encre hover:underline">
+                ← Retour au programme
+              </Link>
+              <span className="text-trait">·</span>
+              <span>{bloc.title}</span>
+              <span>/</span>
+              <span>{chapter.title}</span>
             </div>
-            <h1 className="text-2xl font-semibold leading-snug">{measure.title}</h1>
-            <p className="text-xs italic text-encre-muted">Le sens : {intention.sens}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <StarButton
-              slug={slug}
-              targetType="measure"
-              targetId={measure.id}
-              initialCount={measure.stars}
-              initialStarred={starredIds.includes(measure.id)}
-              label="Étoiler"
-            />
-            <ForkButton sourceSlug={slug} nodeId={measure.id} kind="measure" />
-            <Link
-              href={`/programme/${slug}/debats?targetType=measure&targetId=${measure.id}`}
-              className="btn px-3 py-1.5 text-xs"
-            >
-              💬 Débattre
-            </Link>
-            <Link
-              href={`/programme/${slug}/proposer?kind=modifier-mesure&measureId=${measure.id}`}
-              className="btn px-3 py-1.5 text-xs"
-            >
-              ✎ Proposer une modif
-            </Link>
+
+          {/* Titre & actions */}
+          <div className="mt-4 flex flex-wrap items-start justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                {isKey && <KeyMeasureTag />}
+                <span className="rounded-full border border-trait bg-creme-100 px-2 py-0.5 text-xs text-encre-muted">
+                  Intention : {intention.title}
+                </span>
+              </div>
+              <h1 className="text-2xl font-semibold leading-snug">{measure.title}</h1>
+              <p className="text-xs italic text-encre-muted">Le sens : {intention.sens}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <StarButton
+                slug={slug}
+                targetType="measure"
+                targetId={measure.id}
+                initialCount={measure.stars}
+                initialStarred={starredIds.includes(measure.id)}
+                label="Étoiler"
+              />
+              <ForkButton sourceSlug={slug} nodeId={measure.id} kind="measure" />
+              <Link
+                href={`/programme/${slug}/debats?targetType=measure&targetId=${measure.id}`}
+                className="btn px-3 py-1.5 text-xs"
+              >
+                Débattre
+              </Link>
+              <Link
+                href={`/programme/${slug}/proposer?kind=modifier-mesure&measureId=${measure.id}`}
+                className="btn px-3 py-1.5 text-xs"
+              >
+                Proposer une modif
+              </Link>
+            </div>
           </div>
-        </div>
 
         {/* Description */}
         <div className="mt-6 card p-6">
@@ -162,7 +175,7 @@ export default async function MeasurePermalinkPage({
           </p>
           {measure.smart && (
             <div className="mt-5 rounded-lg border border-trait bg-creme-100 p-4 text-sm">
-              <div className="label mb-2">◎ Objectif SMART</div>
+              <div className="label mb-2">Objectif mesurable (SMART)</div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 text-encre-soft">
                 <div>
                   <span className="text-encre-muted">Indicateur :</span> {measure.smart.indicateur}
@@ -183,10 +196,10 @@ export default async function MeasurePermalinkPage({
           )}
         </div>
 
-        {/* Double chiffrage v2 */}
+        {/* Double chiffrage */}
         <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2">
           <div className="card p-5">
-            <div className="label mb-3">Volet 1 — Budget v2</div>
+            <div className="label mb-3">Budget (€)</div>
             {inputV2.budget.status === "non_chiffre" && (
               <p className="text-sm font-medium text-conteste">
                 Non encore chiffré (exclu des totaux, jamais compté à 0 €).
@@ -234,7 +247,7 @@ export default async function MeasurePermalinkPage({
           </div>
 
           <div className="card p-5">
-            <div className="label mb-3">Volet 2 — Budget Vert (6 axes)</div>
+            <div className="label mb-3">Budget Vert (6 axes)</div>
             <div className="space-y-2">
               {BUDGET_VERT_AXES.map((axisId) => {
                 const q = inputV2.ecologie.axes[axisId];
@@ -387,6 +400,7 @@ export default async function MeasurePermalinkPage({
           <Link href={`/programme/${slug}`} className="btn">
             ← Retour au programme
           </Link>
+        </div>
         </div>
       </main>
     </>

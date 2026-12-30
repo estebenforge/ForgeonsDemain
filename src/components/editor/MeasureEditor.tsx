@@ -63,23 +63,23 @@ const STATE_UI: Record<
   { short: string; activeCls: string }
 > = {
   favorable: {
-    short: "🟢 Fav.",
-    activeCls: "border-verifie bg-verifie/15 text-verifie font-medium",
+    short: "Favorable",
+    activeCls: "border-capital-biodiv bg-capital-biodiv/15 text-capital-biodiv font-medium",
   },
   mixte: {
-    short: "🟡 Mixte",
+    short: "Mixte",
     activeCls: "border-or-border bg-or-bg text-or font-medium",
   },
   neutre: {
-    short: "⚪ Neutre",
+    short: "Neutre",
     activeCls: "border-encre bg-encre text-creme-50 font-medium",
   },
   defavorable: {
-    short: "🔴 Défav.",
+    short: "Défavorable",
     activeCls: "border-conteste-border bg-conteste-bg text-conteste font-medium",
   },
   non_evalue: {
-    short: "❓ Non év.",
+    short: "Non évalué",
     activeCls: "border-encre-muted bg-creme-200 text-encre font-medium",
   },
 };

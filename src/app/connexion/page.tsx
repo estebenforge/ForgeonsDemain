@@ -5,22 +5,13 @@ import { getStore } from "@/lib/db";
 import { auth, isDevAuthEnabled, oauthProviders } from "@/lib/auth";
 import { safeRedirectPath } from "@/lib/auth/guards";
 import { isMagicLinkEnabled, MAGIC_LINK_TTL_MINUTES } from "@/lib/auth/magic-link";
-import type { Role } from "@/types";
+import { ROLE_LABELS } from "@/lib/permissions";
 import {
   devSignInAction,
   oauthSignInAction,
   requestMagicLinkAction,
   signOutAction,
 } from "./actions";
-
-const ROLE_FR: Record<Role, string> = {
-  proprietaire: "propriétaire",
-  collaborateur: "collaborateur",
-  referent: "référent de bloc",
-  moderateur: "modérateur",
-  contributeur: "contributeur",
-  auditeur: "auditeur",
-};
 
 const ERROR_MESSAGES: Record<string, string> = {
   invalid_email: "Veuillez saisir une adresse email valide.",
@@ -60,7 +51,7 @@ export default async function ConnexionPage({
             const parts: string[] = [];
             for (const p of programs) {
               const r = await getStore().getRole(p.id, u.id);
-              if (r) parts.push(`${ROLE_FR[r]} de ${p.title}`);
+              if (r) parts.push(`${ROLE_LABELS[r].toLowerCase()} de ${p.title}`);
             }
             return {
               user: u,

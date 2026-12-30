@@ -1,15 +1,14 @@
 import Link from "next/link";
 import { SiteHeader } from "@/components/SiteHeader";
-import { ProgramPagesNav } from "@/components/ProgramPagesNav";
+import { ProgramHeader } from "@/components/ProgramHeader";
 import { MacroLoopV3Panel } from "@/components/MacroLoopV3Panel";
 import {
   BudgetTabsClient,
   type CitizenBudgetSummaryV2,
 } from "@/components/BudgetTabsClient";
 import { getStore } from "@/lib/db";
-import { canEdit, requireProgramReadBySlug } from "@/lib/auth/guards";
+import { canEditBudget, requireProgramReadBySlug } from "@/lib/auth/guards";
 import { DEFAULT_MACRO } from "@/lib/chiffrage/macro";
-import { normalizeVersion } from "@/lib/diff";
 import {
   applyCitizenOverlayV2,
   citizenBudgetToOverlayV2,
@@ -38,12 +37,10 @@ export default async function BudgetPage({
     slug,
     preview,
   );
-  const isEditor = canEdit(role);
+  const canManageBudget = canEditBudget(role);
   const isOwner = role === "proprietaire";
-  const wantsDraft = draft === "1" && (isEditor || isPreviewMode);
+  const wantsDraft = draft === "1" && (canManageBudget || isPreviewMode);
 
-  // Même logique claire que /programme/[slug] :
-  // Si une version publiée existe et qu'on ne demande pas le brouillon, on affiche le budget publié figé.
   const publishedSnapshot =
     !wantsDraft && program.publishedVersionId
       ? await store.getVersion(program.publishedVersionId)
@@ -60,7 +57,7 @@ export default async function BudgetPage({
     : program;
 
   const isViewingPublished = Boolean(publishedSnapshot);
-  const canEditOfficial = isEditor && !isViewingPublished;
+  const canEditOfficial = canManageBudget && !isViewingPublished;
 
   const citizenBudgets = await store.listCitizenBudgets(program.id);
   const macro = displayProgram.macroBudget ?? DEFAULT_MACRO;
@@ -98,73 +95,27 @@ export default async function BudgetPage({
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto max-w-6xl px-6 py-8">
-        {/* Bandeau Publié vs Brouillon (identique à la page programme) */}
-        {isEditor && (
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-card border border-trait bg-creme-100 px-4 py-2.5 text-xs text-encre-soft">
-            <div className="flex flex-wrap items-center gap-2">
-              {program.publishedVersionId ? (
-                <div className="inline-flex overflow-hidden rounded-full border border-trait bg-surface">
-                  <Link
-                    href={`/programme/${program.slug}/budget`}
-                    className={`px-3 py-1 font-medium ${
-                      !wantsDraft
-                        ? "bg-encre text-creme-50"
-                        : "text-encre-soft hover:text-encre"
-                    }`}
-                  >
-                    ◎ Budget publié (v{normalizeVersion(publishedSnapshot?.version ?? program.version)})
-                  </Link>
-                  <Link
-                    href={`/programme/${program.slug}/budget?draft=1`}
-                    className={`px-3 py-1 font-medium ${
-                      wantsDraft
-                        ? "bg-encre text-creme-50"
-                        : "text-encre-soft hover:text-encre"
-                    }`}
-                  >
-                    ✎ Brouillon en cours (v{normalizeVersion(program.version)})
-                  </Link>
-                </div>
-              ) : (
-                <span className="rounded-full bg-creme-200 px-2.5 py-1 font-medium text-encre">
-                  🔒 Brouillon privé · v{normalizeVersion(program.version)}
-                </span>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Link href={`/editeur/${program.id}`} className="btn px-2.5 py-1 text-xs">
-                Éditeur complet
-              </Link>
-              <Link href={`/programme/${program.slug}/versions`} className="btn px-2.5 py-1 text-xs">
-                Versions &amp; Publier
-              </Link>
-            </div>
-          </div>
-        )}
-
-        {/* En-tête sobre */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="label">
-              <Link href={`/programme/${slug}`} className="hover:underline">
-                {displayProgram.title}
-              </Link>{" "}
-              / budget
-            </div>
-            <h1 className="mt-1 text-2xl font-semibold">
-              Budget &amp; Trajectoire macro
-            </h1>
-          </div>
-          <Link href={`/programme/${slug}/empreinte`} className="btn text-xs">
-            ↔ Empreinte écologique (Budget Vert)
+      <ProgramHeader
+        program={program}
+        active="budget"
+        role={role}
+        displayVersion={displayProgram.version}
+        isViewingPublished={isViewingPublished}
+        wantsDraft={wantsDraft}
+        isPreviewMode={isPreviewMode}
+        previewToken={preview}
+        draftSwitchBasePath={`/programme/${program.slug}/budget`}
+        actions={
+          <Link
+            href={`/programme/${slug}/simuler`}
+            className="btn px-3 py-1.5 text-xs"
+          >
+            Simulation citoyenne
           </Link>
-        </div>
+        }
+      />
 
-        <div className="mt-4">
-          <ProgramPagesNav slug={slug} active="budget" />
-        </div>
-
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
         <BudgetTabsClient
           slug={slug}
           programId={program.id}

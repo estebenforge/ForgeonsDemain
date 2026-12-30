@@ -26,7 +26,7 @@ export function DoubleChiffrage({
 
   return (
     <div className="card p-5">
-      <Label>Double chiffrage v2</Label>
+      <Label>Double chiffrage</Label>
 
       {/* Volet 1 : Budget (€) */}
       <div className="mt-3 border-b border-trait pb-3">
@@ -110,9 +110,9 @@ export function DoubleChiffrage({
       </div>
 
       <p className="mt-4 text-xs text-encre-muted">
-        6 axes séparés — aucun score unique ni compensation.{" "}
+        6 axes séparés, sans compensation ni score unique.{" "}
         <Link href={`/programme/${slug}/empreinte`} className="underline">
-          Empreinte →
+          Voir l&apos;écologie →
         </Link>
       </p>
     </div>

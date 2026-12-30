@@ -74,12 +74,12 @@ function AccesRefuse({
     <>
       <SiteHeader />
       <main className="mx-auto max-w-lg px-6 py-16 text-center">
-        <div className="text-3xl">🔒</div>
-        <h1 className="mt-3 text-xl font-semibold">Édition réservée</h1>
+        <div className="label">Accès restreint</div>
+        <h1 className="mt-2 text-xl font-semibold">Édition réservée</h1>
         <p className="mt-2 text-sm text-encre-muted">
-          Seuls le propriétaire et les collaborateurs de « {title} » peuvent modifier ce
-          programme. Connectez-vous avec un compte disposant des droits, ou proposez une
-          modification depuis la vue publique (à venir).
+          Seuls le propriétaire, les collaborateurs et les référents de bloc de « {title} »
+          peuvent modifier le texte de ce programme. Pour travailler sur le chiffrage uniquement,
+          utilisez la page Budget ou créez une simulation citoyenne.
         </p>
         <div className="mt-6 flex justify-center gap-2">
           <Link

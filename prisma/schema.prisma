@@ -29,6 +29,7 @@ enum OrganizationRole {
 enum ProgramRole {
   proprietaire
   collaborateur
+  gestionnaire_budget
   referent
   moderateur
   contributeur

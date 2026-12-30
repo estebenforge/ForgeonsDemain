@@ -4,7 +4,7 @@ import {
   apiJson,
   getApiProgramReadAccess,
   parseJsonBody,
-  requireApiProgramEditor,
+  requireApiBudgetEditor,
   requireApiUser,
 } from "@/lib/api/auth";
 import { getStore } from "@/lib/db";
@@ -38,7 +38,7 @@ export async function POST(
   if ("response" in authRes) return authRes.response;
 
   const { id } = await params;
-  const access = await requireApiProgramEditor(id, authRes.user);
+  const access = await requireApiBudgetEditor(id, authRes.user);
   if ("response" in access) return access.response;
 
   const parsed = await parseJsonBody(request, measureRelationCreateSchema);
@@ -68,7 +68,7 @@ export async function DELETE(
   if ("response" in authRes) return authRes.response;
 
   const { id } = await params;
-  const access = await requireApiProgramEditor(id, authRes.user);
+  const access = await requireApiBudgetEditor(id, authRes.user);
   if ("response" in access) return access.response;
 
   const parsed = await parseJsonBody(request, deleteRelationSchema);

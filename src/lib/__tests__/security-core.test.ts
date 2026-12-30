@@ -3,6 +3,7 @@ import {
   assignableRoles,
   canAssignRole,
   canEditBloc,
+  canEditBudget,
   canModerateThreads,
   canRemoveMember,
 } from "@/lib/permissions";
@@ -47,6 +48,25 @@ describe("RBAC permissions (anti-escalade / anti-sabotage)", () => {
     expect(canAssignRole("moderateur", "referent", "contributeur")).toBe(false);
     expect(canModerateThreads("referent")).toBe(true);
     expect(canModerateThreads("contributeur")).toBe(false);
+  });
+
+  it("donne au gestionnaire budget le droit sur le budget uniquement (sans texte ni modération)", () => {
+    expect(canEditBudget("proprietaire")).toBe(true);
+    expect(canEditBudget("collaborateur")).toBe(true);
+    expect(canEditBudget("gestionnaire_budget")).toBe(true);
+    expect(canEditBudget("referent")).toBe(false);
+    expect(canEditBudget("moderateur")).toBe(false);
+    expect(canEditBudget("contributeur")).toBe(false);
+    expect(canEditBudget(null)).toBe(false);
+
+    expect(canEditBloc("gestionnaire_budget", ["b-1"], "b-1")).toBe(false);
+    expect(canModerateThreads("gestionnaire_budget")).toBe(false);
+    expect(assignableRoles("gestionnaire_budget")).toEqual([]);
+    expect(assignableRoles("proprietaire")).toContain("gestionnaire_budget");
+    expect(assignableRoles("collaborateur")).toContain("gestionnaire_budget");
+    expect(assignableRoles("moderateur")).not.toContain("gestionnaire_budget");
+    expect(canAssignRole("moderateur", "gestionnaire_budget", "contributeur")).toBe(false);
+    expect(canAssignRole("collaborateur", "gestionnaire_budget", "referent")).toBe(true);
   });
 });
 

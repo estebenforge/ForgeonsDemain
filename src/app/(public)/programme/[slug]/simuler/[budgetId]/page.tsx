@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SiteHeader } from "@/components/SiteHeader";
+import { ProgramHeader } from "@/components/ProgramHeader";
 import { CitizenBudgetEditor } from "@/components/CitizenBudgetEditor";
 import { getStore } from "@/lib/db";
 import { requireProgramReadBySlug } from "@/lib/auth/guards";
@@ -17,7 +18,7 @@ export default async function CitizenBudgetPage({
   const { slug, budgetId } = await params;
   const store = getStore();
 
-  const [{ program, userId }, budget] = await Promise.all([
+  const [{ program, role, userId }, budget] = await Promise.all([
     requireProgramReadBySlug(slug),
     store.getCitizenBudget(budgetId),
   ]);
@@ -48,16 +49,24 @@ export default async function CitizenBudgetPage({
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto max-w-6xl px-6 py-8">
-        <div className="label mb-1">
-          <Link href={`/programme/${slug}`} className="hover:underline">
-            {program.title}
-          </Link>{" "}
-          /{" "}
-          <Link href={`/programme/${slug}/simuler`} className="hover:underline">
-            Simulations citoyennes
-          </Link>{" "}
-          / {budget.title}
+      <ProgramHeader
+        program={program}
+        active="simuler"
+        role={role}
+        subCrumb={{
+          backHref: `/programme/${slug}/simuler`,
+          backLabel: "Simulations",
+          label: budget.title,
+        }}
+      />
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+        <div className="mb-3">
+          <Link
+            href={`/programme/${slug}/simuler`}
+            className="text-xs text-encre-muted hover:text-encre hover:underline"
+          >
+            ← Retour aux simulations citoyennes
+          </Link>
         </div>
 
         <CitizenBudgetEditor

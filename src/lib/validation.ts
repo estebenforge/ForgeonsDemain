@@ -39,6 +39,7 @@ export const voteValueSchema = z.enum(["oui", "non"]);
 export const roleSchema = z.enum([
   "proprietaire",
   "collaborateur",
+  "gestionnaire_budget",
   "referent",
   "moderateur",
   "contributeur",
@@ -76,7 +77,13 @@ export const organizationCreateSchema = z.object({
 
 export const invitationCreateSchema = z.object({
   programId: z.string().min(1).max(128),
-  role: z.enum(["collaborateur", "referent", "moderateur", "contributeur"]),
+  role: z.enum([
+    "collaborateur",
+    "gestionnaire_budget",
+    "referent",
+    "moderateur",
+    "contributeur",
+  ]),
   scopedBlocIds: z.array(z.string().min(1).max(128)).max(50).default([]),
   expiresInDays: z.number().int().min(1).max(90).default(7),
   maxUses: z.number().int().min(1).max(500).nullable().optional(),

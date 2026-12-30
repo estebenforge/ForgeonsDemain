@@ -404,7 +404,7 @@ export function MacroLoopV3Panel({
               href={`/programme/${slug}/budget?draft=1`}
               className="btn px-3 py-1.5 text-xs"
             >
-              ✎ Éditer le brouillon
+              Éditer le brouillon
             </Link>
           ) : (
             <button
@@ -415,10 +415,10 @@ export function MacroLoopV3Panel({
               }`}
             >
               {editMode
-                ? "✓ Terminer l'édition"
+                ? "Terminer l'édition"
                 : canEditOfficial
-                  ? "✎ Passer en édition"
-                  : "⚙ Simuler les hypothèses"}
+                  ? "Passer en édition"
+                  : "Ajuster les hypothèses"}
             </button>
           )}
         </div>
@@ -512,7 +512,7 @@ export function MacroLoopV3Panel({
                 onClick={handleResetActiveScenario}
                 className="btn px-2.5 py-1 text-xs"
               >
-                ↺ Réinitialiser
+                Réinitialiser
               </button>
               {canEditOfficial && scenarios.length > 1 && (
                 <button
@@ -529,11 +529,11 @@ export function MacroLoopV3Panel({
                   type="button"
                   disabled={savingScenario}
                   onClick={() =>
-                    persistScenarios(scenarios, "✓ Scénario enregistré sur le programme.")
+                    persistScenarios(scenarios, "Scénario enregistré sur le programme.")
                   }
                   className="btn btn-primary px-3 py-1 text-xs"
                 >
-                  {savingScenario ? "Enregistrement…" : "✓ Enregistrer ce scénario"}
+                  {savingScenario ? "Enregistrement…" : "Enregistrer ce scénario"}
                 </button>
               )}
             </div>
@@ -632,7 +632,7 @@ export function MacroLoopV3Panel({
                 }
                 className="btn px-2.5 py-1 text-[11px]"
               >
-                ⬇ CSV
+                Export CSV
               </button>
               <button
                 type="button"
@@ -649,7 +649,7 @@ export function MacroLoopV3Panel({
                 }
                 className="btn px-2.5 py-1 text-[11px]"
               >
-                ⬇ JSON
+                Export JSON
               </button>
             </div>
           </div>
@@ -793,8 +793,17 @@ export function MacroLoopV3Panel({
           <div className="label mb-2">Points de vigilance ({result.alerts.length})</div>
           <ul className="space-y-1.5 text-xs text-encre-soft">
             {result.alerts.map((a) => (
-              <li key={a.id} className="flex items-start gap-2">
-                <span>{a.severity === "critical" ? "🔴" : a.severity === "warning" ? "🟠" : "ℹ️"}</span>
+              <li key={a.id} className="flex items-start gap-2.5">
+                <span
+                  aria-hidden
+                  className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
+                    a.severity === "critical"
+                      ? "bg-conteste"
+                      : a.severity === "warning"
+                        ? "bg-or"
+                        : "bg-verifie"
+                  }`}
+                />
                 <span>
                   <b className="text-encre">{a.title}</b> — {a.detail}
                 </span>
@@ -1095,7 +1104,7 @@ export function MacroLoopV3Panel({
                                   onClick={() => startEdit(m)}
                                   className="btn px-2 py-0.5 text-[11px]"
                                 >
-                                  ✎ Modifier
+                                  Modifier
                                 </button>
                               </td>
                             )}

@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { SiteHeader } from "@/components/SiteHeader";
+import { ProgramHeader } from "@/components/ProgramHeader";
 import { getStore } from "@/lib/db";
 import { currentUserId, roleFor } from "@/lib/auth/guards";
 import { CommunauteClient } from "@/components/CommunauteClient";
 import type { MemberRow } from "@/components/CommunauteClient";
-import { ROLE_LABELS, ROLE_RANK } from "@/lib/permissions";
+import { ROLE_RANK } from "@/lib/permissions";
 import { DEFAULT_GOVERNANCE } from "@/lib/votes";
 
 export const dynamic = "force-dynamic";
@@ -25,10 +26,9 @@ export default async function CommunautePage({
 
   const myRole = await roleFor(programId);
   if (
-    !myRole ||
-    myRole === "contributeur" ||
-    myRole === "auditeur" ||
-    myRole === "referent"
+    myRole !== "proprietaire" &&
+    myRole !== "collaborateur" &&
+    myRole !== "moderateur"
   ) {
     redirect(`/programme/${program.slug}`);
   }
@@ -56,30 +56,28 @@ export default async function CommunautePage({
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto max-w-4xl px-6 py-8">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="label">
-              <Link href={`/programme/${program.slug}`} className="hover:underline">
-                {program.title}
-              </Link>{" "}
-              / communauté & gouvernance
+      <ProgramHeader
+        program={program}
+        active="communaute"
+        role={myRole}
+        subCrumb={{ label: "Équipe & gouvernance" }}
+      />
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+        <div className="max-w-4xl">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 className="text-lg font-semibold text-encre">
+                Équipe, commissions &amp; règles de vote
+              </h1>
+              <p className="mt-0.5 text-xs text-encre-muted">
+                Attribuez des rôles (collaborateur, gestionnaire budget, référent de bloc, modérateur…) et gérez les invitations.
+              </p>
             </div>
-            <h1 className="mt-1 text-2xl font-semibold">
-              Équipe, Commissions & Règles de vote
-            </h1>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="rounded-full border border-verifie/40 bg-verifie/10 px-3 py-1 text-sm text-verifie">
-              {ROLE_LABELS[myRole]}
-            </span>
             <Link href={`/editeur/${programId}`} className="btn px-3 py-1.5 text-xs">
-              ← Éditeur
+              ← Retour à l&apos;éditeur
             </Link>
           </div>
-        </div>
 
-        <div className="mt-6">
           <CommunauteClient
             programId={programId}
             slug={program.slug}

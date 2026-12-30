@@ -39,6 +39,8 @@ import type {
   MeasureEcologyV2,
 } from "@/lib/chiffrage/v2";
 import { newBloc, newChapter, newIntention, newMeasure } from "@/lib/factories";
+import { ROLE_LABELS } from "@/lib/permissions";
+import { normalizeVersion } from "@/lib/diff";
 import { IndicatifTag } from "@/components/ui";
 import {
   addBlocAction,
@@ -284,15 +286,14 @@ export function Editor({
 
   return (
     <div className="min-h-screen">
-      <div className="border-b border-trait bg-creme-50/90">
+      <div className="border-b border-trait bg-surface">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-5 py-3">
           <div>
             <div className="flex flex-wrap items-center gap-2 text-xs text-encre-muted">
-              <Link href="/mes-programmes" className="hover:text-encre hover:underline">
-                Mes programmes
+              <Link href={`/programme/${prog.slug}?draft=1`} className="hover:text-encre hover:underline">
+                ← Retour au programme
               </Link>
-              <span>/</span>
-              <span className="font-medium text-encre">Éditeur</span>
+              <span>·</span>
               <span
                 className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
                   visibility === "prive"
@@ -300,21 +301,21 @@ export function Editor({
                     : "bg-verifie/15 text-verifie"
                 }`}
               >
-                {visibility === "prive" ? "🔒 Brouillon privé" : "🌐 Public"}
+                {visibility === "prive" ? "Brouillon privé" : "Public"}
               </span>
               <span className="rounded-full border border-trait px-2 py-0.5 font-mono text-[11px] text-encre">
-                Brouillon v{prog.version}
+                v{normalizeVersion(prog.version)}
               </span>
               {prog.publishedVersionId && (
                 <Link
                   href={`/programme/${prog.slug}`}
                   className="rounded-full border border-verifie/40 bg-verifie/10 px-2 py-0.5 text-[11px] text-verifie hover:underline"
                 >
-                  ◎ Voir version publiée
+                  Version publiée
                 </Link>
               )}
               {saveBadge && (
-                <span className="rounded-full border border-trait bg-surface px-2 py-0.5 text-[11px] text-encre-muted">
+                <span className="rounded-full border border-trait bg-creme-100 px-2 py-0.5 text-[11px] text-encre-muted">
                   {saveBadge}
                 </span>
               )}
@@ -331,7 +332,7 @@ export function Editor({
                 href={`/programme/${prog.slug}/versions`}
                 className="text-xs text-encre-muted hover:text-encre hover:underline"
               >
-                Historique &amp; diff →
+                Versions →
               </Link>
             </div>
           </div>
@@ -342,30 +343,27 @@ export function Editor({
               className={`btn px-3 py-1.5 text-xs font-medium ${showCommit ? "border-encre bg-encre text-creme-50" : "btn-primary"}`}
               title="Enregistrer une révision figée du brouillon"
             >
-              ✓ Valider une version
+              Valider une version
             </button>
             <Link
-              href={`/programme/${prog.slug}/budget`}
-              className="rounded-full border border-trait bg-surface px-2.5 py-1.5 text-xs hover:border-encre-muted"
+              href={`/programme/${prog.slug}/budget?draft=1`}
+              className="btn px-2.5 py-1.5 text-xs"
             >
-              Budget <b>{soldeLabel}</b>
+              Budget · <b>{soldeLabel}</b>
             </Link>
             <Link
-              href={`/programme/${prog.slug}/empreinte`}
-              className="rounded-full border border-trait bg-surface px-2.5 py-1.5 text-xs hover:border-encre-muted"
+              href={`/programme/${prog.slug}/empreinte?draft=1`}
+              className="btn px-2.5 py-1.5 text-xs"
             >
-              Écologie <b>{nbCapitaux} axes</b>
+              Écologie · <b>{nbCapitaux} axes</b>
             </Link>
             {(role === "proprietaire" || role === "collaborateur" || role === "moderateur") && (
               <Link href={`/editeur/${prog.id}/communaute`} className="btn px-2.5 py-1.5 text-xs">
-                👥 Équipe &amp; Blocs
+                Équipe &amp; rôles
               </Link>
             )}
-            <Link href={`/programme/${prog.slug}?draft=1`} className="btn px-2.5 py-1.5 text-xs">
-              👁 Aperçu brouillon
-            </Link>
-            <span className="hidden rounded-full border border-verifie-border bg-verifie-bg px-2 py-1 text-[11px] text-verifie sm:inline">
-              {role}
+            <span className="hidden rounded-full border border-trait bg-creme-100 px-2.5 py-1 text-[11px] text-encre-muted sm:inline">
+              {ROLE_LABELS[role]}
             </span>
           </div>
         </div>
@@ -393,12 +391,14 @@ export function Editor({
                 Avancement ({progressStats.total} mesures) :
               </span>
               <span className="text-verifie">
-                ✓ {progressStats.counts.validee} validée(s)
+                {progressStats.counts.validee} validée{progressStats.counts.validee > 1 ? "s" : ""}
               </span>
-              <span>✎ {progressStats.counts.redaction} en rédaction</span>
-              <span className="text-or">€ {progressStats.counts.a_chiffrer} à chiffrer</span>
-              <span>◎ {progressStats.counts.relecture} en relecture</span>
-              <span className="text-encre-muted">○ {progressStats.counts.idee} idée(s)</span>
+              <span>{progressStats.counts.redaction} en rédaction</span>
+              <span className="text-or">{progressStats.counts.a_chiffrer} à chiffrer</span>
+              <span>{progressStats.counts.relecture} en relecture</span>
+              <span className="text-encre-muted">
+                {progressStats.counts.idee} idée{progressStats.counts.idee > 1 ? "s" : ""}
+              </span>
             </div>
             {role === "referent" && (
               <span className="rounded-full border border-capital-eau/40 bg-capital-eau/10 px-2.5 py-0.5 text-capital-eau">

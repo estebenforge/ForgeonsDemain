@@ -154,17 +154,17 @@ export function PremiersJoursEditorClient({
       {canEdit && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-trait bg-creme-100 px-4 py-3 text-xs">
           <span className="text-encre-soft">
-            Vue dérivée par référence : chaque carte pointe vers une mesure réelle du programme.
+            Chaque étape pointe directement vers une mesure existante du programme.
           </span>
           <div className="flex items-center gap-2">
-            {savedMsg && <span className="text-verifie">✓ Séquence enregistrée</span>}
+            {savedMsg && <span className="text-verifie">Séquence enregistrée</span>}
             {!editing ? (
               <button
                 type="button"
                 onClick={() => setEditing(true)}
                 className="btn px-3 py-1.5 text-xs"
               >
-                ✎ Composer la séquence
+                Composer la séquence
               </button>
             ) : (
               <>

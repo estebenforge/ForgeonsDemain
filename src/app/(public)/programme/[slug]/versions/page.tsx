@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { SiteHeader } from "@/components/SiteHeader";
-import { ProgramPagesNav } from "@/components/ProgramPagesNav";
+import { ProgramHeader } from "@/components/ProgramHeader";
 import { getStore } from "@/lib/db";
 import { canEdit, requireProgramReadBySlug } from "@/lib/auth/guards";
 import { diffBlocs, normalizeVersion } from "@/lib/diff";
@@ -86,35 +86,18 @@ export default async function VersionsPage({
   return (
     <>
       <SiteHeader />
-      <main className="mx-auto max-w-5xl px-6 py-8">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="label">
-              <Link href={`/programme/${slug}`} className="hover:underline">
-                {program.title}
-              </Link>{" "}
-              / versions
-            </div>
-            <h1 className="mt-1 text-2xl font-semibold">Historique des versions</h1>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-full border border-encre bg-encre px-3 py-1 text-sm text-creme-50">
-              v{normalizeVersion(program.version)}
-              {program.publishedVersionId ? " · brouillon" : ""}
-            </span>
-            <Link href={`/programme/${slug}`} className="btn">
-              ← Programme
-            </Link>
-          </div>
-        </div>
-
-        <div className="mt-4">
-          <ProgramPagesNav slug={slug} active="versions" />
+      <ProgramHeader program={program} active="versions" role={role} />
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+        <div className="mb-5">
+          <h1 className="text-lg font-semibold text-encre">Historique des versions</h1>
+          <p className="mt-0.5 text-xs text-encre-muted">
+            Comparez deux révisions ou publiez une version figée au public.
+          </p>
         </div>
 
         {/* Sélecteur comparateur A ↔ B */}
         {options.length >= 2 && (
-          <div className="mt-6">
+          <div>
             <VersionCompareSelector
               slug={slug}
               options={options}
@@ -190,7 +173,7 @@ export default async function VersionsPage({
                       </span>
                       {isPublishedRef && (
                         <span className="rounded-full border border-verifie/40 bg-verifie/10 px-2 py-0.5 text-[10px] text-verifie">
-                          ◎ Publiée au public
+                          Publiée au public
                         </span>
                       )}
                       {i === 0 && !isPublishedRef && (

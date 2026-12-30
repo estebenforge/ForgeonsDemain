@@ -6,13 +6,21 @@ import {
   assignableRoles,
   canAssignRole,
   canEditBloc,
+  canEditBudget,
   canModerateThreads,
   canRemoveMember,
 } from "@/lib/permissions";
 
 // Gardes d'autorisation, côté serveur uniquement.
 
-export { assignableRoles, canAssignRole, canEditBloc, canModerateThreads, canRemoveMember };
+export {
+  assignableRoles,
+  canAssignRole,
+  canEditBloc,
+  canEditBudget,
+  canModerateThreads,
+  canRemoveMember,
+};
 
 /** Valide un chemin de redirection interne (empêche les open-redirects). */
 export function safeRedirectPath(raw: string | null | undefined, fallback = "/decouvrir"): string {
@@ -125,6 +133,14 @@ export async function requireEditor(programId: string): Promise<void> {
   const role = await roleFor(programId);
   if (!canEdit(role)) {
     throw new Error("Accès refusé : droits d'édition requis sur ce programme.");
+  }
+}
+
+/** Exige un rôle autorisé à gérer le budget officiel (propriétaire, collaborateur ou gestionnaire budget). */
+export async function requireBudgetEditor(programId: string): Promise<void> {
+  const role = await roleFor(programId);
+  if (!canEditBudget(role)) {
+    throw new Error("Accès refusé : droits de gestion du budget requis sur ce programme.");
   }
 }
 
