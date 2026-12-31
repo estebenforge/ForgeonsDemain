@@ -2720,6 +2720,10 @@ export class PrismaStore implements DataStore {
     });
     if (!ver) throw new Error("Version introuvable sur ce programme.");
     await prisma.$transaction(async (tx) => {
+      await tx.programVersion.updateMany({
+        where: { programId, isPublished: true },
+        data: { isPublished: false },
+      });
       await tx.programVersion.update({
         where: { id: versionId },
         data: { isPublished: true },

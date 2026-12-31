@@ -2,7 +2,11 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { publishVersionAction } from "@/app/(app)/editeur/[programId]/actions";
+import {
+  publishVersionAction,
+  saveProgramAction,
+} from "@/app/(app)/editeur/[programId]/actions";
+import type { Visibility } from "@/types";
 
 export interface VersionOption {
   id: string;
@@ -84,36 +88,137 @@ export function PublishVersionButton({
   slug,
   versionId,
   isCurrentPublished,
+  isPrivate = false,
+  isOwner = false,
 }: {
   programId: string;
   slug: string;
   versionId: string;
   isCurrentPublished: boolean;
+  isPrivate?: boolean;
+  isOwner?: boolean;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
 
-  if (isCurrentPublished) {
+  // Si la version est déjà la version publiée active ET que le programme est public
+  if (isCurrentPublished && !isPrivate) {
     return (
-      <span className="rounded-full border border-verifie/40 bg-verifie/10 px-2.5 py-1 text-xs text-verifie">
-        ◎ Version publiée
+      <span className="rounded-full border border-verifie/40 bg-verifie/10 px-2.5 py-1 text-xs font-medium text-verifie">
+        Version publiée
       </span>
     );
   }
 
+  const willMakePublic = isPrivate && isOwner;
+  const label = pending
+    ? "Publication…"
+    : isCurrentPublished && willMakePublic
+      ? "Rendre public sur Découvrir"
+      : willMakePublic
+        ? "Publier et rendre public"
+        : "Publier cette version";
+
   return (
-    <button
-      type="button"
-      disabled={pending}
-      onClick={() => {
-        startTransition(async () => {
-          await publishVersionAction({ programId, slug, versionId });
-          router.refresh();
-        });
-      }}
-      className="btn px-3 py-1.5 text-xs"
-    >
-      {pending ? "Publication…" : "Publier cette version"}
-    </button>
+    <div className="flex flex-col items-end gap-1">
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => {
+          setError(null);
+          startTransition(async () => {
+            try {
+              await publishVersionAction({
+                programId,
+                slug,
+                versionId,
+                makePublic: willMakePublic,
+              });
+              router.refresh();
+            } catch (e) {
+              setError(
+                e instanceof Error ? e.message : "Impossible de publier cette version.",
+              );
+            }
+          });
+        }}
+        className={`btn px-3 py-1.5 text-xs ${willMakePublic ? "btn-primary" : ""}`}
+      >
+        {label}
+      </button>
+      {error && <span className="text-[11px] text-conteste">{error}</span>}
+    </div>
+  );
+}
+
+export function ProgramVisibilityToggle({
+  programId,
+  slug,
+  visibility,
+  hasPublishedVersion,
+}: {
+  programId: string;
+  slug: string;
+  visibility: Visibility;
+  hasPublishedVersion: boolean;
+}) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+
+  const isPrivate = visibility === "prive";
+  const nextVisibility: Visibility = isPrivate ? "public" : "prive";
+
+  return (
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-card border border-trait bg-creme-50 px-4 py-3 text-xs">
+      <div className="space-y-0.5">
+        <div className="font-medium text-encre">
+          Visibilité du programme :{" "}
+          <span className={isPrivate ? "text-encre-soft" : "text-verifie"}>
+            {isPrivate ? "Brouillon privé" : "Public (visible sur Découvrir)"}
+          </span>
+        </div>
+        <p className="text-encre-muted">
+          {isPrivate
+            ? hasPublishedVersion
+              ? "Une version est prête mais le programme reste en accès privé. Rendez-le public pour qu'il apparaisse sur Découvrir."
+              : "Seuls les membres de l'équipe peuvent voir ce programme tant qu'il est privé."
+            : "Tous les citoyens peuvent consulter la version publiée et proposer des améliorations."}
+        </p>
+        {error && <p className="text-conteste">{error}</p>}
+      </div>
+
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => {
+          setError(null);
+          startTransition(async () => {
+            try {
+              await saveProgramAction({
+                programId,
+                slug,
+                patch: { visibility: nextVisibility },
+              });
+              router.refresh();
+            } catch (e) {
+              setError(
+                e instanceof Error
+                  ? e.message
+                  : "Impossible de modifier la visibilité.",
+              );
+            }
+          });
+        }}
+        className={`btn px-3 py-1.5 text-xs ${isPrivate ? "btn-primary" : ""}`}
+      >
+        {pending
+          ? "Mise à jour…"
+          : isPrivate
+            ? "Rendre public"
+            : "Repasser en privé"}
+      </button>
+    </div>
   );
 }

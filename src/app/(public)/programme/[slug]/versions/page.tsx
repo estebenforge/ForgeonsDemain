@@ -6,6 +6,7 @@ import { canEdit, requireProgramReadBySlug } from "@/lib/auth/guards";
 import { diffBlocs, normalizeVersion } from "@/lib/diff";
 import { VersionDiffView } from "@/components/VersionDiffView";
 import {
+  ProgramVisibilityToggle,
   PublishVersionButton,
   VersionCompareSelector,
   type VersionOption,
@@ -29,6 +30,7 @@ export default async function VersionsPage({
   // Liste légère des métadonnées (ne charge pas tous les gros snapshots JSON en RAM)
   const versions = await store.listVersionSummaries(program.id);
   const editorCanPublish = canEdit(role);
+  const isOwner = role === "proprietaire";
 
   const options: VersionOption[] = [
     ...(editorCanPublish
@@ -94,6 +96,15 @@ export default async function VersionsPage({
             Comparez deux révisions ou publiez une version figée au public.
           </p>
         </div>
+
+        {isOwner && (
+          <ProgramVisibilityToggle
+            programId={program.id}
+            slug={slug}
+            visibility={program.visibility}
+            hasPublishedVersion={Boolean(program.publishedVersionId)}
+          />
+        )}
 
         {/* Sélecteur comparateur A ↔ B */}
         {options.length >= 2 && (
@@ -196,6 +207,8 @@ export default async function VersionsPage({
                         slug={slug}
                         versionId={v.id}
                         isCurrentPublished={isPublishedRef}
+                        isPrivate={program.visibility === "prive"}
+                        isOwner={isOwner}
                       />
                     )}
                     <Link
