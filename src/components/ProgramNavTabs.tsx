@@ -76,8 +76,17 @@ export function ProgramNavTabs({
         setMoreOpen(false);
       }
     }
-    if (moreOpen) document.addEventListener("mousedown", onOutside);
-    return () => document.removeEventListener("mousedown", onOutside);
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setMoreOpen(false);
+    }
+    if (moreOpen) {
+      document.addEventListener("mousedown", onOutside);
+      document.addEventListener("keydown", onKey);
+    }
+    return () => {
+      document.removeEventListener("mousedown", onOutside);
+      document.removeEventListener("keydown", onKey);
+    };
   }, [moreOpen]);
 
   const suffix = (supportsDraft?: boolean) => {
@@ -98,33 +107,36 @@ export function ProgramNavTabs({
   return (
     <nav
       aria-label="Navigation du programme"
-      className="-mb-px flex items-center gap-1 overflow-x-auto"
+      className="-mb-px flex items-center gap-1"
     >
-      {PRIMARY_TABS.map((tab) => {
-        const href = `${tab.seg ? `/programme/${slug}/${tab.seg}` : `/programme/${slug}`}${suffix(tab.supportsDraft)}`;
-        const isActive = active === tab.key;
-        return (
-          <Link
-            key={tab.key}
-            href={href}
-            aria-current={isActive ? "page" : undefined}
-            className={`shrink-0 border-b-2 px-3 py-2.5 text-xs font-medium transition-colors sm:text-sm ${
-              isActive
-                ? "border-encre text-encre"
-                : "border-transparent text-encre-muted hover:border-trait hover:text-encre"
-            }`}
-          >
-            {tab.label}
-          </Link>
-        );
-      })}
+      <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
+        {PRIMARY_TABS.map((tab) => {
+          const href = `${tab.seg ? `/programme/${slug}/${tab.seg}` : `/programme/${slug}`}${suffix(tab.supportsDraft)}`;
+          const isActive = active === tab.key;
+          return (
+            <Link
+              key={tab.key}
+              href={href}
+              aria-current={isActive ? "page" : undefined}
+              className={`shrink-0 border-b-2 px-3 py-2.5 text-xs font-medium transition-colors sm:text-sm ${
+                isActive
+                  ? "border-encre text-encre"
+                  : "border-transparent text-encre-muted hover:border-trait hover:text-encre"
+              }`}
+            >
+              {tab.label}
+            </Link>
+          );
+        })}
+      </div>
 
-      {/* Menu secondaire compact */}
+      {/* Menu secondaire compact — hors du conteneur overflow-x-auto pour ne jamais rogner le panneau */}
       <div className="relative ml-1 shrink-0" ref={menuRef}>
         <button
           type="button"
           onClick={() => setMoreOpen((o) => !o)}
           aria-expanded={moreOpen}
+          aria-haspopup="menu"
           className={`flex items-center gap-1 border-b-2 px-3 py-2.5 text-xs font-medium transition-colors sm:text-sm ${
             moreActive
               ? "border-encre text-encre"
@@ -138,7 +150,10 @@ export function ProgramNavTabs({
         </button>
 
         {moreOpen && (
-          <div className="absolute left-0 top-full z-40 mt-1 w-64 rounded-card border border-trait bg-surface p-1.5 shadow-lg sm:left-auto sm:right-0">
+          <div
+            role="menu"
+            className="absolute right-0 top-full z-50 mt-1 w-64 rounded-card border border-trait bg-surface p-1.5 shadow-lg sm:left-0 sm:right-auto"
+          >
             {SECONDARY_ITEMS.map((item) => {
               const isCurrent = active === item.key;
               return (
