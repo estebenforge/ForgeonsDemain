@@ -144,4 +144,28 @@ describe("Bouclage macroéconomique v3 (déterministe)", () => {
       computeMacroLoopV3([], defaultMacroParamsV3("standard")).endYear.dettePctPib,
     );
   });
+
+  it("modélise un effet en niveau de PIB sans mouvement perpétuel sur un choc de dépense massif", () => {
+    const bigStimulus = computeMacroLoopV3([
+      mkMeasure("m-big", "Plan de relance massif permanent", {
+        status: "chiffre",
+        kind: "depense",
+        amountEur: 150 * Md,
+        displayUnit: "Md€",
+        horizon: "annuel",
+        macroChannel: "transferts_modestes",
+        sphere: "etat",
+        rampUp: "immediat",
+      }),
+    ]);
+
+    // Forte poussée de croissance en An 1, puis retour vers le tendanciel en An 3–5 (effet niveau)
+    expect(bigStimulus.years[0].croissanceReellePct).toBeGreaterThan(3);
+    expect(bigStimulus.years[4].croissanceReellePct).toBeLessThan(2);
+    // Un déficit permanent de -150 Md€/an ne s'autofinance jamais (> 100 %) et fait monter la dette/PIB
+    expect(bigStimulus.endYear.effetRetourFiscalEur).toBeLessThan(90 * Md);
+    expect(bigStimulus.endYear.dettePctPib).toBeGreaterThan(
+      bigStimulus.endYear.baselineDettePctPib + 8,
+    );
+  });
 });

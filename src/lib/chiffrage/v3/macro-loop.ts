@@ -296,9 +296,11 @@ export function computeMacroLoopV3(
 
     const mandatMult = b.horizon === "annuel" ? H : 1;
     if (b.kind === "depense") {
-      staticMandatDep += b.amountEur * mandatMult;
-      cruiseDepensesEur += b.amountEur * cruiseFactor;
-      sphereAcc[sp].dep += (b.amountEur * mandatMult) / H;
+      if (ch !== "operation_bilan") {
+        staticMandatDep += b.amountEur * mandatMult;
+        cruiseDepensesEur += b.amountEur * cruiseFactor;
+        sphereAcc[sp].dep += (b.amountEur * mandatMult) / H;
+      }
     } else if (b.kind === "recette") {
       staticMandatRec += b.amountEur * mandatMult;
       cruiseRecettesEur += b.amountEur * cruiseFactor;
@@ -335,15 +337,21 @@ export function computeMacroLoopV3(
 
   // Simulation dynamique année par année (Baseline vs Programme + bornes min/max)
   const years: MacroYearPointV3[] = [];
+  let basePibReal = params.pibInitialEur;
+  let basePrice = 1;
   let basePib = params.pibInitialEur;
   let baseDep = params.depensesApuInitialEur;
   let baseRec = params.recettesApuInitialEur;
   let baseDette = params.detteInitialeEur;
 
+  let progPibReal = params.pibInitialEur;
+  let progPrice = 1;
   let progPib = params.pibInitialEur;
   let progDette = params.detteInitialeEur;
   let progDetteMin = params.detteInitialeEur;
   let progDetteMax = params.detteInitialeEur;
+  let cumulSupplyGainPct = 0;
+  let cumulRegimeGrowthLevel = 0;
   let apparentExtraSpread = 0;
   let cumulRetourFiscal = 0;
   let cumulDeltaInterets = 0;
@@ -352,9 +360,11 @@ export function computeMacroLoopV3(
   for (let t = 0; t < H; t++) {
     // 1. Trajectoire tendancielle (sans programme) :
     // Recettes suivent le PIB nominal ; dépenses tendancielles suivent inflation + 0,4 % volume
+    basePibReal = basePibReal * (1 + params.croissanceReelleTendancielle);
+    basePrice = basePrice * (1 + params.inflationTendancielle);
     const baseNomGrowth =
       (1 + params.croissanceReelleTendancielle) * (1 + params.inflationTendancielle) - 1;
-    basePib = basePib * (1 + baseNomGrowth);
+    basePib = basePibReal * basePrice;
     baseRec = baseRec * (1 + baseNomGrowth);
     baseDep = baseDep * (1 + params.inflationTendancielle + 0.004);
     const baseSolde = baseRec - baseDep;
@@ -384,15 +394,16 @@ export function computeMacroLoopV3(
       }
     }
 
-    // Contrainte d'offre / output gap : au-delà de 2.5 % PIB d'impulsion, rendement marginal décroissant + inflation
+    // Contrainte d'offre / output gap (effet en NIVEAU de PIB, jamais cumul infini en taux de croissance) :
+    // Au-delà de 2,5 % PIB d'impulsion, rendement marginal décroissant + surchauffe inflationniste.
     const rawImpulsePct = rawDemandImpulseEur / basePib;
     const threshold = macroV3Ref.baselineFrance.seuilSurchauffeImpulsionPib;
     let effectiveImpulsePct = rawImpulsePct;
     let overheatingInflation = 0;
     if (rawImpulsePct > threshold) {
       const excess = rawImpulsePct - threshold;
-      effectiveImpulsePct = threshold + excess * 0.45;
-      overheatingInflation = excess * 0.35;
+      effectiveImpulsePct = threshold + excess * 0.3;
+      overheatingInflation = excess * 0.3;
     } else if (rawImpulsePct < -threshold) {
       const excess = -rawImpulsePct - threshold;
       effectiveImpulsePct = -(threshold + excess * 0.75);
@@ -401,35 +412,50 @@ export function computeMacroLoopV3(
       maxImpulsionPct = Math.abs(rawImpulsePct);
     }
 
-    // Chocs de régime macro éditables (décroissants sur 5 ans pour choc de croissance)
+    // Chocs de régime macro éditables + dividende productif de l'investissement public sur le PIB potentiel
     const regimeGrowthShock = t < 2 ? params.growthShock : params.growthShock * 0.35;
     const regimeInflationShock = t < 3 ? params.inflationShock : params.inflationShock * 0.5;
+    const outputGap = Math.max(-0.08, Math.min(0.055, effectiveImpulsePct * 0.75));
+    cumulSupplyGainPct += Math.min(
+      0.008,
+      (channelSeries.investissement_public.dep[t] / basePib) * 0.08,
+    );
+    cumulRegimeGrowthLevel += regimeGrowthShock;
 
-    const realGrowth = params.croissanceReelleTendancielle + effectiveImpulsePct * 0.65 + regimeGrowthShock;
+    const prevProgPibReal = progPibReal;
+    progPibReal =
+      basePibReal *
+      Math.max(0.75, 1 + outputGap + cumulSupplyGainPct + cumulRegimeGrowthLevel);
+    const realGrowth = progPibReal / prevProgPibReal - 1;
+
     const inflation = Math.max(
       0,
       params.inflationTendancielle +
-        (inflationPushEur / basePib) * 0.8 +
+        (inflationPushEur / basePib) * 0.65 +
         overheatingInflation +
         regimeInflationShock,
     );
-    const nomGrowth = (1 + realGrowth) * (1 + inflation) - 1;
-    progPib = progPib * (1 + nomGrowth);
+    progPrice = progPrice * (1 + inflation);
+    progPib = progPibReal * progPrice;
 
-    // 3. Emploi (loi d'Okun simplifiée sur ~30 M d'actifs) & Balance commerciale
+    // 3. Emploi (loi d'Okun sur ~30 M d'actifs) & Balance commerciale
     const deltaRealGrowth = realGrowth - params.croissanceReelleTendancielle;
     const deltaEmploiMilliers = Math.round(
       deltaRealGrowth * macroV3Ref.baselineFrance.okunCoefficient * 30000,
     );
     const deltaBalanceCommercialeEur = -Math.round(
-      importLeakEur + Math.max(0, effectiveImpulsePct) * basePib * params.tauxFuitesImportations * 0.4,
+      importLeakEur + Math.max(0, outputGap) * basePib * params.tauxFuitesImportations * 0.5,
     );
 
-    // 4. Effet de retour fiscal endogène (élasticité des PO au delta de PIB nominal)
-    const deltaPibNominal = progPib - basePib;
-    const effetRetourFiscalEur = Math.round(
-      deltaPibNominal * params.elasticiteRecettesPibNominal,
-    );
+    // 4. Effet de retour fiscal endogène réaliste :
+    // - Gain d'activité réelle × élasticité PO (~45 %)
+    // - Effet net du surcroît d'inflation : recettes indexées à 100 %, mais dépenses APU tendancielles
+    //   indexées à 90 % (retraites, prestations, salaires, achats) — évite tout « miracle inflationniste ».
+    const deltaPibRealValuedEur = (progPibReal - basePibReal) * basePrice;
+    const realFiscalReturnEur = deltaPibRealValuedEur * params.elasticiteRecettesPibNominal;
+    const extraPriceRatio = progPrice / basePrice - 1;
+    const inflationPrimaryNetEur = extraPriceRatio * (baseRec - 0.9 * baseDep);
+    const effetRetourFiscalEur = Math.round(realFiscalReturnEur + inflationPrimaryNetEur);
     cumulRetourFiscal += effetRetourFiscalEur;
 
     // 5. Dynamique de la dette et charge d'intérêts différentielle (maturité 8,5 ans + OATi 10 %)

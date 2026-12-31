@@ -657,9 +657,9 @@ export function MacroLoopV3Panel({
           {showEquations && (
             <div className="space-y-1 rounded border border-trait bg-surface p-3 font-mono text-[11px] text-encre-soft">
               <div>1. Impulsion_t = Σ_c (Dép_c,t − Rec_c,t) × Mult_c,t × Scale (amortie si &gt; 2,5 % PIB)</div>
-              <div>2. Croissance_t = g_tend + 0,65 × ImpulsionEff_t + ChocCroissance_t</div>
-              <div>3. Inflation_t = π_tend + 0,8 × PassThrough_t + Surchauffe_t + ChocInflation_t</div>
-              <div>4. RetourFiscal_t = (PIB_prog,t − PIB_base,t) × ÉlasticitéPO ({params.elasticiteRecettesPibNominal})</div>
+              <div>2. PIB_réel_t = PIB_base_t × (1 + OutputGap(ImpulsionEff_t) + OffreInvest_t) → g_t = ΔPIB_réel</div>
+              <div>3. Inflation_t = π_tend + 0,65 × PassThrough_t + Surchauffe_t + ChocInflation_t</div>
+              <div>4. RetourFiscal_t = ΔPIB_réel_t × ÉlasticitéPO ({params.elasticiteRecettesPibNominal}) + ΔPrix × (Rec_base − 0,90 × Dép_base)</div>
               <div>5. Dette_t = Dette_t−1 − SoldeTotal_t + OpérationsBilan_t (maturité {params.maturiteMoyenneDetteAnnees} ans + OATi {(params.partDetteIndexeeInflation * 100).toFixed(0)} %)</div>
             </div>
           )}
