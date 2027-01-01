@@ -18,6 +18,7 @@ export function ProgramHeader({
   draftSwitchBasePath,
   subCrumb,
   actions,
+  editAction,
 }: {
   program: Pick<Program, "id" | "slug" | "title" | "visibility" | "version" | "publishedVersionId">;
   active: ProgramSection;
@@ -33,6 +34,8 @@ export function ProgramHeader({
   subCrumb?: { label: string; backHref?: string; backLabel?: string };
   /** Actions contextuelles spécifiques à la page (ex. Étoiler, Forker). */
   actions?: ReactNode;
+  /** Remplace le bouton « Éditer » par défaut (ex. édition du budget sur la page Budget). */
+  editAction?: ReactNode;
 }) {
   const canEditor = canAccessEditor(role);
   const canBudget = canEditBudget(role);
@@ -151,22 +154,28 @@ export function ProgramHeader({
 
             {actions}
 
-            {canEditor && (
-              <Link
-                href={`/editeur/${program.id}`}
-                className="btn btn-primary px-3 py-1.5 text-xs font-medium"
-              >
-                Éditer
-              </Link>
-            )}
+            {editAction !== undefined ? (
+              editAction
+            ) : (
+              <>
+                {canEditor && (
+                  <Link
+                    href={`/editeur/${program.id}`}
+                    className="btn btn-primary px-3 py-1.5 text-xs font-medium"
+                  >
+                    Éditer
+                  </Link>
+                )}
 
-            {!canEditor && canBudget && active !== "budget" && (
-              <Link
-                href={`/programme/${program.slug}/budget?draft=1`}
-                className="btn btn-primary px-3 py-1.5 text-xs font-medium"
-              >
-                Gérer le budget
-              </Link>
+                {!canEditor && canBudget && active !== "budget" && (
+                  <Link
+                    href={`/programme/${program.slug}/budget?draft=1`}
+                    className="btn btn-primary px-3 py-1.5 text-xs font-medium"
+                  >
+                    Gérer le budget
+                  </Link>
+                )}
+              </>
             )}
           </div>
         </div>

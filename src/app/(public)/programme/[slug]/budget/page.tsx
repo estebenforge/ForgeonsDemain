@@ -27,10 +27,10 @@ export default async function BudgetPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ draft?: string; preview?: string }>;
+  searchParams: Promise<{ draft?: string; preview?: string; edit?: string }>;
 }) {
   const { slug } = await params;
-  const { draft, preview } = await searchParams;
+  const { draft, preview, edit } = await searchParams;
   const store = getStore();
 
   const { program, role, isPreviewMode } = await requireProgramReadBySlug(
@@ -39,7 +39,10 @@ export default async function BudgetPage({
   );
   const canManageBudget = canEditBudget(role);
   const isOwner = role === "proprietaire";
-  const wantsDraft = draft === "1" && (canManageBudget || isPreviewMode);
+  const wantsEdit = edit === "1" && canManageBudget;
+  const wantsDraft =
+    (draft === "1" && (canManageBudget || isPreviewMode)) ||
+    (wantsEdit && Boolean(program.publishedVersionId));
 
   const publishedSnapshot =
     !wantsDraft && program.publishedVersionId
@@ -58,6 +61,7 @@ export default async function BudgetPage({
 
   const isViewingPublished = Boolean(publishedSnapshot);
   const canEditOfficial = canManageBudget && !isViewingPublished;
+  const isEditingBudget = wantsEdit && canEditOfficial;
 
   const citizenBudgets = await store.listCitizenBudgets(program.id);
   const macro = displayProgram.macroBudget ?? DEFAULT_MACRO;
@@ -92,6 +96,9 @@ export default async function BudgetPage({
     };
   });
 
+  const editBudgetHref = `/programme/${program.slug}/budget?${program.publishedVersionId ? "draft=1&" : ""}edit=1`;
+  const exitEditBudgetHref = `/programme/${program.slug}/budget${wantsDraft ? "?draft=1" : ""}`;
+
   return (
     <>
       <SiteHeader />
@@ -106,12 +113,33 @@ export default async function BudgetPage({
         previewToken={preview}
         draftSwitchBasePath={`/programme/${program.slug}/budget`}
         actions={
-          <Link
-            href={`/programme/${slug}/simuler`}
-            className="btn px-3 py-1.5 text-xs"
-          >
-            Simulation citoyenne
-          </Link>
+          !isOwner ? (
+            <Link
+              href={`/programme/${slug}/simuler`}
+              className="btn px-3 py-1.5 text-xs"
+            >
+              Simulation citoyenne
+            </Link>
+          ) : undefined
+        }
+        editAction={
+          canManageBudget ? (
+            isEditingBudget ? (
+              <Link
+                href={exitEditBudgetHref}
+                className="btn border-encre bg-encre px-3 py-1.5 text-xs font-medium text-creme-50"
+              >
+                Terminer l&apos;édition
+              </Link>
+            ) : (
+              <Link
+                href={editBudgetHref}
+                className="btn btn-primary px-3 py-1.5 text-xs font-medium"
+              >
+                Éditer
+              </Link>
+            )
+          ) : null
         }
       />
 
@@ -124,12 +152,14 @@ export default async function BudgetPage({
           citizenSummaries={citizenSummaries}
           officialContent={
             <MacroLoopV3Panel
+              key={`${isViewingPublished ? "published" : "draft"}-${isEditingBudget ? "edit" : "read"}`}
               programId={program.id}
               slug={slug}
               programTitle={displayProgram.title}
               canEditOfficial={canEditOfficial}
-              isViewingPublished={isViewingPublished}
+              editMode={isEditingBudget}
               initialScenarios={displayProgram.macroBudget?.scenarios}
+              initialVigilancePoints={displayProgram.macroBudget?.vigilancePoints}
               inputs={officialInputs}
               relations={allRelations}
             />

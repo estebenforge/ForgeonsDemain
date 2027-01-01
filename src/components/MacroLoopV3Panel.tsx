@@ -9,7 +9,7 @@ import {
   type MacroLoopParamsV3,
   type MacroRegimeId,
 } from "@/lib/chiffrage/v3";
-import type { SavedMacroScenarioV3 } from "@/types";
+import type { BudgetVigilancePoint, SavedMacroScenarioV3 } from "@/types";
 import {
   BUDGET_DISPLAY_UNITS,
   BUDGET_HORIZONS,
@@ -34,6 +34,7 @@ import {
 import {
   quickUpdateMeasureBudgetAction,
   saveProgramScenariosAction,
+  saveProgramVigilanceAction,
 } from "@/app/(public)/programme/[slug]/budget/actions";
 
 function buildDefaultScenarios(): SavedMacroScenarioV3[] {
@@ -88,8 +89,9 @@ export function MacroLoopV3Panel({
   slug,
   programTitle,
   canEditOfficial,
-  isViewingPublished,
+  editMode,
   initialScenarios,
+  initialVigilancePoints,
   inputs: initialInputs,
   relations,
 }: {
@@ -97,13 +99,13 @@ export function MacroLoopV3Panel({
   slug: string;
   programTitle: string;
   canEditOfficial: boolean;
-  isViewingPublished: boolean;
+  editMode: boolean;
   initialScenarios?: SavedMacroScenarioV3[];
+  initialVigilancePoints?: BudgetVigilancePoint[];
   inputs: MeasureCostingInputV2[];
   relations: MeasureRelationItem[];
 }) {
   const [inputs, setInputs] = useState<MeasureCostingInputV2[]>(initialInputs);
-  const [editMode, setEditMode] = useState(false);
 
   const [scenarios, setScenarios] = useState<SavedMacroScenarioV3[]>(() =>
     initialScenarios && initialScenarios.length > 0
@@ -124,13 +126,24 @@ export function MacroLoopV3Panel({
 
   // Sections pliables pour garder le mode lecture ultra-aéré
   const [showAnnualTable, setShowAnnualTable] = useState(false);
-  const [showMeasuresTable, setShowMeasuresTable] = useState(false);
+  const [showMeasuresTable, setShowMeasuresTable] = useState(editMode);
   const [showEquations, setShowEquations] = useState(false);
   const [scenarioFeedback, setScenarioFeedback] = useState<{
     ok?: string;
     err?: string;
   } | null>(null);
   const [savingScenario, startSavingScenario] = useTransition();
+
+  // Points de vigilance (null = calcul automatique du moteur ; tableau = bandeau personnalisé)
+  const [customVigilance, setCustomVigilance] = useState<BudgetVigilancePoint[] | null>(
+    () => (initialVigilancePoints !== undefined ? initialVigilancePoints : null),
+  );
+  const [vigilanceDraft, setVigilanceDraft] = useState<BudgetVigilancePoint[] | null>(null);
+  const [vigilanceFeedback, setVigilanceFeedback] = useState<{
+    ok?: string;
+    err?: string;
+  } | null>(null);
+  const [savingVigilance, startSavingVigilance] = useTransition();
 
   // Filtres et édition inline du tableau mesures
   const [search, setSearch] = useState("");
@@ -222,7 +235,6 @@ export function MacroLoopV3Panel({
     const next = [...scenarios, created];
     setScenarios(next);
     setActiveScenarioId(newId);
-    setEditMode(true);
     persistScenarios(next, "✓ Nouveau scénario créé.");
   }
 
@@ -255,15 +267,110 @@ export function MacroLoopV3Panel({
     if (canEditOfficial) persistScenarios(next, "✓ Scénario réinitialisé.");
   }
 
-  function toggleEditMode() {
-    setEditMode((prev) => {
-      const next = !prev;
-      if (next) {
-        setShowMeasuresTable(true);
+  const displayedAlerts: BudgetVigilancePoint[] =
+    customVigilance !== null ? customVigilance : result.alerts;
+  const editableAlerts: BudgetVigilancePoint[] =
+    vigilanceDraft !== null ? vigilanceDraft : displayedAlerts;
+  const hasUnsavedVigilance = vigilanceDraft !== null;
+
+  function mutateVigilanceDraft(
+    updater: (list: BudgetVigilancePoint[]) => BudgetVigilancePoint[],
+  ) {
+    setVigilanceDraft((prev) => updater(prev ?? displayedAlerts));
+    setVigilanceFeedback(null);
+  }
+
+  function handleAddVigilancePoint() {
+    if (editableAlerts.length >= 20) return;
+    mutateVigilanceDraft((list) => [
+      ...list,
+      {
+        id: `vig-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        severity: "warning",
+        title: "",
+        detail: "",
+      },
+    ]);
+  }
+
+  function handleUpdateVigilancePoint(
+    id: string,
+    patch: Partial<BudgetVigilancePoint>,
+  ) {
+    mutateVigilanceDraft((list) =>
+      list.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+    );
+  }
+
+  function handleRemoveVigilancePoint(id: string) {
+    mutateVigilanceDraft((list) => list.filter((item) => item.id !== id));
+  }
+
+  function handleMoveVigilancePoint(index: number, direction: -1 | 1) {
+    const target = index + direction;
+    mutateVigilanceDraft((list) => {
+      if (target < 0 || target >= list.length) return list;
+      const copy = [...list];
+      [copy[index], copy[target]] = [copy[target], copy[index]];
+      return copy;
+    });
+  }
+
+  function handleSaveVigilance() {
+    if (!canEditOfficial) return;
+    const cleaned = editableAlerts.map((item) => ({
+      ...item,
+      title: item.title.trim(),
+      detail: item.detail.trim(),
+    }));
+    if (cleaned.some((item) => item.title.length === 0)) {
+      setVigilanceFeedback({
+        err: "Chaque point de vigilance doit avoir un titre.",
+      });
+      return;
+    }
+    setVigilanceFeedback(null);
+    startSavingVigilance(async () => {
+      const res = await saveProgramVigilanceAction({
+        programId,
+        slug,
+        vigilancePoints: cleaned,
+      });
+      if ("error" in res) {
+        setVigilanceFeedback({ err: res.error });
       } else {
-        setEditingId(null);
+        setCustomVigilance(cleaned);
+        setVigilanceDraft(null);
+        setVigilanceFeedback({ ok: "✓ Points de vigilance enregistrés." });
+        setTimeout(() => setVigilanceFeedback(null), 3000);
       }
-      return next;
+    });
+  }
+
+  function handleResetVigilance() {
+    if (!canEditOfficial) return;
+    if (customVigilance === null) {
+      setVigilanceDraft(null);
+      setVigilanceFeedback(null);
+      return;
+    }
+    setVigilanceFeedback(null);
+    startSavingVigilance(async () => {
+      const res = await saveProgramVigilanceAction({
+        programId,
+        slug,
+        vigilancePoints: null,
+      });
+      if ("error" in res) {
+        setVigilanceFeedback({ err: res.error });
+      } else {
+        setCustomVigilance(null);
+        setVigilanceDraft(null);
+        setVigilanceFeedback({
+          ok: "✓ Bandeau réinitialisé (calcul automatique).",
+        });
+        setTimeout(() => setVigilanceFeedback(null), 3000);
+      }
     });
   }
 
@@ -368,60 +475,33 @@ export function MacroLoopV3Panel({
 
   return (
     <div className="space-y-6">
-      {/* Barre d'action unique : Scénarios à gauche, Mode Édition à droite */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="label mr-1">Scénarios</span>
-          {scenarios.map((sc) => (
-            <button
-              key={sc.id}
-              type="button"
-              onClick={() => setActiveScenarioId(sc.id)}
-              className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-                activeScenario.id === sc.id
-                  ? "border-encre bg-encre text-creme-50"
-                  : "border-trait bg-surface text-encre-soft hover:border-encre-muted"
-              }`}
-            >
-              {sc.label}
-            </button>
-          ))}
-          {editMode && canEditOfficial && scenarios.length < 10 && (
-            <button
-              type="button"
-              disabled={savingScenario}
-              onClick={handleCreateScenario}
-              className="rounded-full border border-dashed border-encre-muted px-3 py-1 text-xs font-medium text-encre hover:border-encre hover:bg-creme-100"
-            >
-              + Nouveau scénario
-            </button>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {isViewingPublished ? (
-            <Link
-              href={`/programme/${slug}/budget?draft=1`}
-              className="btn px-3 py-1.5 text-xs"
-            >
-              Éditer le brouillon
-            </Link>
-          ) : (
-            <button
-              type="button"
-              onClick={toggleEditMode}
-              className={`btn px-3.5 py-1.5 text-xs font-medium ${
-                editMode ? "border-encre bg-encre text-creme-50" : "btn-primary"
-              }`}
-            >
-              {editMode
-                ? "Terminer l'édition"
-                : canEditOfficial
-                  ? "Passer en édition"
-                  : "Ajuster les hypothèses"}
-            </button>
-          )}
-        </div>
+      {/* Barre de sélection des scénarios */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="label mr-1">Scénarios</span>
+        {scenarios.map((sc) => (
+          <button
+            key={sc.id}
+            type="button"
+            onClick={() => setActiveScenarioId(sc.id)}
+            className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+              activeScenario.id === sc.id
+                ? "border-encre bg-encre text-creme-50"
+                : "border-trait bg-surface text-encre-soft hover:border-encre-muted"
+            }`}
+          >
+            {sc.label}
+          </button>
+        ))}
+        {editMode && canEditOfficial && scenarios.length < 10 && (
+          <button
+            type="button"
+            disabled={savingScenario}
+            onClick={handleCreateScenario}
+            className="rounded-full border border-dashed border-encre-muted px-3 py-1 text-xs font-medium text-encre hover:border-encre hover:bg-creme-100"
+          >
+            + Nouveau scénario
+          </button>
+        )}
       </div>
 
       {/* 4 KPIs épurés */}
@@ -788,29 +868,171 @@ export function MacroLoopV3Panel({
         ))}
       </div>
 
-      {result.alerts.length > 0 && (
-        <div className="card p-4">
-          <div className="label mb-2">Points de vigilance ({result.alerts.length})</div>
-          <ul className="space-y-1.5 text-xs text-encre-soft">
-            {result.alerts.map((a) => (
-              <li key={a.id} className="flex items-start gap-2.5">
-                <span
-                  aria-hidden
-                  className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
-                    a.severity === "critical"
-                      ? "bg-conteste"
-                      : a.severity === "warning"
-                        ? "bg-or"
-                        : "bg-verifie"
-                  }`}
-                />
-                <span>
-                  <b className="text-encre">{a.title}</b> — {a.detail}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
+      {editMode && canEditOfficial ? (
+        <section className="card space-y-3 border-or-border bg-creme-50 p-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="label text-or">
+                Mode édition · Points de vigilance ({editableAlerts.length})
+              </div>
+              <p className="mt-0.5 text-encre-soft">
+                {customVigilance !== null
+                  ? "Bandeau personnalisé — affiché à la place des alertes automatiques."
+                  : "Calculé automatiquement par le moteur macro — modifiez ou ajoutez des points pour personnaliser le bandeau."}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {vigilanceFeedback?.ok && (
+                <span className="font-medium text-verifie">{vigilanceFeedback.ok}</span>
+              )}
+              {vigilanceFeedback?.err && (
+                <span className="font-medium text-conteste">{vigilanceFeedback.err}</span>
+              )}
+              <button
+                type="button"
+                disabled={savingVigilance || editableAlerts.length >= 20}
+                onClick={handleAddVigilancePoint}
+                className="btn px-2.5 py-1 text-xs"
+              >
+                + Ajouter un point
+              </button>
+              {(customVigilance !== null || hasUnsavedVigilance) && (
+                <button
+                  type="button"
+                  disabled={savingVigilance}
+                  onClick={handleResetVigilance}
+                  className="btn px-2.5 py-1 text-xs"
+                >
+                  Réinitialiser (auto)
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={savingVigilance}
+                onClick={handleSaveVigilance}
+                className="btn btn-primary px-3 py-1 text-xs"
+              >
+                {savingVigilance ? "Enregistrement…" : "Enregistrer"}
+              </button>
+            </div>
+          </div>
+
+          {editableAlerts.length === 0 ? (
+            <p className="rounded border border-dashed border-trait bg-surface px-3 py-3 text-encre-muted">
+              Aucun point de vigilance. Le bandeau ne sera pas affiché en lecture tant
+              qu&apos;il est vide.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {editableAlerts.map((a, idx) => (
+                <div
+                  key={a.id}
+                  className="space-y-2 rounded border border-trait bg-surface p-3"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      aria-hidden
+                      className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                        a.severity === "critical"
+                          ? "bg-conteste"
+                          : a.severity === "warning"
+                            ? "bg-or"
+                            : "bg-verifie"
+                      }`}
+                    />
+                    <select
+                      aria-label="Niveau de vigilance"
+                      value={a.severity}
+                      onChange={(e) =>
+                        handleUpdateVigilancePoint(a.id, {
+                          severity: e.target.value as BudgetVigilancePoint["severity"],
+                        })
+                      }
+                      className="rounded border border-trait bg-creme-50 px-2 py-1 text-xs"
+                    >
+                      <option value="critical">Critique</option>
+                      <option value="warning">Vigilance</option>
+                      <option value="info">Information</option>
+                    </select>
+                    <input
+                      type="text"
+                      maxLength={160}
+                      value={a.title}
+                      onChange={(e) =>
+                        handleUpdateVigilancePoint(a.id, { title: e.target.value })
+                      }
+                      placeholder="Titre du point de vigilance…"
+                      className="min-w-[200px] flex-1 rounded border border-trait bg-creme-50 px-2.5 py-1 text-xs font-medium text-encre"
+                    />
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => handleMoveVigilancePoint(idx, -1)}
+                        aria-label="Monter"
+                        className="btn px-2 py-0.5 text-[11px] disabled:opacity-40"
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === editableAlerts.length - 1}
+                        onClick={() => handleMoveVigilancePoint(idx, 1)}
+                        aria-label="Descendre"
+                        className="btn px-2 py-0.5 text-[11px] disabled:opacity-40"
+                      >
+                        ↓
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveVigilancePoint(a.id)}
+                        className="btn px-2 py-0.5 text-[11px] text-conteste"
+                      >
+                        Supprimer
+                      </button>
+                    </div>
+                  </div>
+                  <textarea
+                    rows={2}
+                    maxLength={1000}
+                    value={a.detail}
+                    onChange={(e) =>
+                      handleUpdateVigilancePoint(a.id, { detail: e.target.value })
+                    }
+                    placeholder="Précision ou explication affichée après le titre (optionnel)…"
+                    className="w-full rounded border border-trait bg-creme-50 px-2.5 py-1.5 text-xs text-encre-soft"
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      ) : (
+        displayedAlerts.length > 0 && (
+          <div className="card p-4">
+            <div className="label mb-2">Points de vigilance ({displayedAlerts.length})</div>
+            <ul className="space-y-1.5 text-xs text-encre-soft">
+              {displayedAlerts.map((a) => (
+                <li key={a.id} className="flex items-start gap-2.5">
+                  <span
+                    aria-hidden
+                    className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
+                      a.severity === "critical"
+                        ? "bg-conteste"
+                        : a.severity === "warning"
+                          ? "bg-or"
+                          : "bg-verifie"
+                    }`}
+                  />
+                  <span>
+                    <b className="text-encre">{a.title}</b>
+                    {a.detail ? ` — ${a.detail}` : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )
       )}
 
       {/* Tableau unique des mesures — replié en mode lecture, ouvert et éditable en mode édition */}

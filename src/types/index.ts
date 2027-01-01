@@ -222,6 +222,13 @@ export interface SavedMacroScenarioV3 {
   partDetteIndexeeInflation: number;
 }
 
+export interface BudgetVigilancePoint {
+  id: string;
+  severity: "info" | "warning" | "critical";
+  title: string;
+  detail: string;
+}
+
 export interface MacroBudget {
   /** Base annuelle de référence, exprimée dans `unite`. */
   depensesReference: number;
@@ -235,6 +242,8 @@ export interface MacroBudget {
   unite: BudgetUnite;
   /** Scénarios macroéconomiques v3 configurés sur ce programme. */
   scenarios?: SavedMacroScenarioV3[];
+  /** Points de vigilance personnalisés (si défini, remplace les alertes automatiques du bandeau). */
+  vigilancePoints?: BudgetVigilancePoint[];
 }
 
 export interface Program {

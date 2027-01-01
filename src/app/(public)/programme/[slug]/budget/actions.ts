@@ -162,3 +162,58 @@ export async function saveProgramScenariosAction(input: {
   revalidatePath(`/programme/${parsed.data.slug}/budget`);
   return { ok: true };
 }
+
+const vigilancePointSchema = z.object({
+  id: z.string().trim().min(1).max(64),
+  severity: z.enum(["info", "warning", "critical"]),
+  title: z
+    .string()
+    .trim()
+    .min(1, "Le titre d'un point de vigilance ne peut pas être vide.")
+    .max(160),
+  detail: z.string().trim().max(1000),
+});
+
+const saveVigilanceSchema = z.object({
+  programId: z.string().min(1).max(128),
+  slug: z.string().min(1).max(128),
+  vigilancePoints: z.array(vigilancePointSchema).max(20).nullable(),
+});
+
+export async function saveProgramVigilanceAction(input: {
+  programId: string;
+  slug: string;
+  vigilancePoints: z.infer<typeof vigilancePointSchema>[] | null;
+}): Promise<{ ok: true } | { error: string }> {
+  const parsed = saveVigilanceSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      error: parsed.error.issues[0]?.message ?? "Points de vigilance invalides.",
+    };
+  }
+
+  const role = await roleFor(parsed.data.programId);
+  if (!canEditBudget(role)) {
+    return {
+      error:
+        "Seuls le propriétaire, les collaborateurs et les gestionnaires budget peuvent modifier les points de vigilance.",
+    };
+  }
+
+  const store = getStore();
+  const program = await store.getProgramById(parsed.data.programId);
+  if (!program) return { error: "Programme introuvable." };
+
+  const baseMacro = program.macroBudget ?? DEFAULT_MACRO;
+  const nextMacro = { ...baseMacro };
+  if (parsed.data.vigilancePoints === null) {
+    delete nextMacro.vigilancePoints;
+  } else {
+    nextMacro.vigilancePoints = parsed.data.vigilancePoints;
+  }
+
+  await store.updateMacroBudget(program.id, nextMacro);
+
+  revalidatePath(`/programme/${parsed.data.slug}/budget`);
+  return { ok: true };
+}
