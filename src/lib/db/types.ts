@@ -86,6 +86,21 @@ export interface DataStore {
   listPrograms(): Promise<Program[]>;
   /** Uniquement les programmes avec visibility === "public" (jamais de brouillons privés). */
   listPublicPrograms(): Promise<Program[]>;
+  /** Projection légère (sans arbre) des slugs publics pour sitemap.xml. */
+  listPublicProgramSlugs(): Promise<Array<{ slug: string; updatedAt?: string }>>;
+  /** Programmes où `userId` est propriétaire ou membre, avec son rôle (1 requête SQL, zéro N+1). */
+  listUserPrograms(userId: string): Promise<Array<{ program: Program; role: Role }>>;
+  /** Résumé ultra-léger (sans arbre) des programmes d'un utilisateur pour /api/v1/me. */
+  listUserProgramSummaries(userId: string): Promise<
+    Array<{
+      id: string;
+      slug: string;
+      title: string;
+      visibility: Visibility;
+      version: string;
+      role: Role;
+    }>
+  >;
   getProgramBySlug(slug: string): Promise<Program | null>;
   getProgramById(id: string): Promise<Program | null>;
 

@@ -3,13 +3,14 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { ComparerClient, type ComparableProgram } from "@/components/ComparerClient";
 import { currentUserId } from "@/lib/auth/guards";
 import { getStore } from "@/lib/db";
+import { resolvePublishedProgram } from "@/lib/published";
 import {
   computeBudgetV2,
   computeEmpreinteV2,
   macroLegacyToV2,
   programToCostingInputsV2,
 } from "@/lib/chiffrage/v2";
-import { computeMacroLoopV3 } from "@/lib/chiffrage/v3";
+import { computeMacroLoopV3, defaultMacroParamsV3 } from "@/lib/chiffrage/v3";
 import { flattenMeasures } from "@/lib/derived";
 
 export const dynamic = "force-dynamic";
@@ -23,26 +24,44 @@ export const metadata: Metadata = {
 export default async function ComparerPage() {
   const store = getStore();
   const userId = await currentUserId();
-  const allPrograms = await store.listPrograms();
 
-  // Programmes publics + brouillons privés accessibles par l'utilisateur connecté
-  const accessible = (
-    await Promise.all(
-      allPrograms.map(async (p) => {
-        if (p.visibility === "public") return p;
-        if (!userId) return null;
-        const role = await store.getRole(p.id, userId);
-        return role !== null || p.ownerId === userId ? p : null;
-      }),
-    )
-  ).filter((p): p is NonNullable<typeof p> => p !== null);
+  // Requêtes ciblées (zéro scan des brouillons privés d'autres comptes)
+  const [publicPrograms, userPrograms] = await Promise.all([
+    store.listPublicPrograms(),
+    userId ? store.listUserPrograms(userId) : Promise.resolve([]),
+  ]);
+
+  const byId = new Map<string, (typeof publicPrograms)[number]>();
+  for (const p of publicPrograms) {
+    byId.set(p.id, await resolvePublishedProgram(p));
+  }
+  for (const { program: p } of userPrograms) {
+    if (!byId.has(p.id)) {
+      byId.set(p.id, p);
+    }
+  }
+  const accessible = [...byId.values()];
 
   const items: ComparableProgram[] = accessible.map((p) => {
     const inputs = programToCostingInputsV2(p);
     const budgetV2 = computeBudgetV2(inputs, macroLegacyToV2(p.macroBudget));
     const empreinteV2 = computeEmpreinteV2(inputs);
     const relations = flattenMeasures(p).flatMap((mc) => mc.measure.relations ?? []);
-    const macroV3 = computeMacroLoopV3(inputs, undefined, relations);
+    const primaryScenario = p.macroBudget?.scenarios?.[0];
+    const macroParams = primaryScenario
+      ? {
+          ...defaultMacroParamsV3(primaryScenario.regime),
+          croissanceReelleTendancielle: primaryScenario.croissanceReelleTendancielle,
+          inflationTendancielle: primaryScenario.inflationTendancielle,
+          spreadShockBps: primaryScenario.spreadShockBps,
+          growthShock: primaryScenario.growthShock,
+          inflationShock: primaryScenario.inflationShock,
+          multiplierScale: primaryScenario.multiplierScale,
+          maturiteMoyenneDetteAnnees: primaryScenario.maturiteMoyenneDetteAnnees,
+          partDetteIndexeeInflation: primaryScenario.partDetteIndexeeInflation,
+        }
+      : undefined;
+    const macroV3 = computeMacroLoopV3(inputs, macroParams, relations);
 
     return {
       id: p.id,

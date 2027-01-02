@@ -35,15 +35,19 @@ function prov(
   };
 }
 
-/** Copie d'une mesure : nouvel id, étoiles/attestations/réutilisation effacées, provenance estampillée. */
+/** Copie d'une mesure : nouvel id, étoiles/attestations/réutilisation effacées, chiffrage v2 + sources + provenance préservés. */
 export function cloneMeasure(m: Measure, src: ForkSource): Measure {
   return {
     id: freshId("m"),
     title: m.title,
     body: m.body,
     stars: 0,
-    costing: m.costing,
-    ...(m.smart ? { smart: m.smart } : {}),
+    ...(m.status ? { status: m.status } : {}),
+    costing: structuredClone(m.costing),
+    ...(m.budgetV2 ? { budgetV2: structuredClone(m.budgetV2) } : {}),
+    ...(m.ecologieV2 ? { ecologieV2: structuredClone(m.ecologieV2) } : {}),
+    ...(m.smart ? { smart: structuredClone(m.smart) } : {}),
+    ...(m.sources && m.sources.length > 0 ? { sources: structuredClone(m.sources) } : {}),
     copiedFrom: prov("mesure", m.id, src),
   };
 }
@@ -62,6 +66,7 @@ export function cloneIntention(it: Intention, src: ForkSource): Intention {
     sens: it.sens,
     keyMeasureId: it.keyMeasureId ? idMap.get(it.keyMeasureId) ?? null : null,
     measures,
+    ...(it.sources && it.sources.length > 0 ? { sources: structuredClone(it.sources) } : {}),
     copiedFrom: prov("intention", it.id, src),
   };
 }
@@ -73,6 +78,7 @@ export function cloneChapter(c: Chapter, src: ForkSource): Chapter {
     title: c.title,
     ...(c.intro ? { intro: c.intro } : {}),
     intentions: c.intentions.map((it) => cloneIntention(it, src)),
+    ...(c.sources && c.sources.length > 0 ? { sources: structuredClone(c.sources) } : {}),
     copiedFrom: prov("chapitre", c.id, src),
   };
 }
@@ -84,6 +90,7 @@ export function cloneBloc(b: Bloc, src: ForkSource): Bloc {
     title: b.title,
     ...(b.intro ? { intro: b.intro } : {}),
     chapters: b.chapters.map((c) => cloneChapter(c, src)),
+    ...(b.sources && b.sources.length > 0 ? { sources: structuredClone(b.sources) } : {}),
     copiedFrom: prov("bloc", b.id, src),
   };
 }

@@ -44,10 +44,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   ];
 
   try {
-    const programs = await getStore().listPublicPrograms();
+    const programs = await getStore().listPublicProgramSlugs();
     const programRoutes: MetadataRoute.Sitemap = programs.map((p) => ({
       url: `${baseUrl}/programme/${p.slug}`,
-      lastModified: now,
+      lastModified: p.updatedAt ? new Date(p.updatedAt) : now,
       changeFrequency: "daily",
       priority: 0.8,
     }));

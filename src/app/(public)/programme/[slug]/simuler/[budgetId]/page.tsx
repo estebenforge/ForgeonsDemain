@@ -5,6 +5,7 @@ import { ProgramHeader } from "@/components/ProgramHeader";
 import { CitizenBudgetEditor } from "@/components/CitizenBudgetEditor";
 import { getStore } from "@/lib/db";
 import { requireProgramReadBySlug } from "@/lib/auth/guards";
+import { resolvePublishedProgram } from "@/lib/published";
 import { flattenMeasures } from "@/lib/derived";
 import { DEFAULT_MACRO } from "@/lib/chiffrage/macro";
 
@@ -18,12 +19,13 @@ export default async function CitizenBudgetPage({
   const { slug, budgetId } = await params;
   const store = getStore();
 
-  const [{ program, role, userId }, budget] = await Promise.all([
+  const [{ program: rawProgram, role, userId }, budget] = await Promise.all([
     requireProgramReadBySlug(slug),
     store.getCitizenBudget(budgetId),
   ]);
 
-  if (!budget || budget.programId !== program.id) notFound();
+  if (!budget || budget.programId !== rawProgram.id) notFound();
+  const program = await resolvePublishedProgram(rawProgram);
 
   const myRole = userId ? await store.getCitizenBudgetRole(budgetId, userId) : null;
   const members =

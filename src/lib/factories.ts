@@ -22,9 +22,9 @@ function uid(prefix: string): string {
 /** Chiffrage indicatif vierge — 5 champs séparés, rien d'additionné. */
 function emptyCosting(): IndicativeCosting {
   return {
-    budget: { display: "0 €/an", value: 0 },
+    budget: { display: "Non chiffré" },
     co2: { display: "n/a" },
-    sols: { display: "0", value: 0 },
+    sols: { display: "n/a" },
     biodiversite: { display: "≈" },
     eau: { display: "n/a" },
   };
@@ -55,6 +55,7 @@ export function newMeasure(): Measure {
     body: "",
     stars: 0,
     costing: emptyCosting(),
+    budgetV2: { status: "non_chiffre" },
   };
 }
 

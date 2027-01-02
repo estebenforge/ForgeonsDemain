@@ -10,6 +10,7 @@ import { KeyMeasureTag, VerifBadge } from "@/components/ui";
 import { SourcesList } from "@/components/SourcesEditor";
 import { getStore } from "@/lib/db";
 import { requireProgramReadBySlug } from "@/lib/auth/guards";
+import { resolvePublishedProgram } from "@/lib/published";
 import { flattenMeasures } from "@/lib/derived";
 import { safeHttpUrl } from "@/lib/validation";
 import {
@@ -58,10 +59,11 @@ export async function generateMetadata({
   params: Promise<{ slug: string; measureId: string }>;
 }): Promise<Metadata> {
   const { slug, measureId } = await params;
-  const program = await getStore().getProgramBySlug(slug);
-  if (!program || program.visibility !== "public") {
+  const rawProgram = await getStore().getProgramBySlug(slug);
+  if (!rawProgram || rawProgram.visibility !== "public") {
     return { title: "Mesure — Forgeons Demain" };
   }
+  const program = await resolvePublishedProgram(rawProgram);
   const mc = flattenMeasures(program).find((x) => x.measure.id === measureId);
   if (!mc) return { title: `${program.title} — Forgeons Demain` };
   const description = mc.measure.body.slice(0, 180) || program.resume;
@@ -86,7 +88,15 @@ export default async function MeasurePermalinkPage({
   const { slug, measureId } = await params;
   const { preview } = await searchParams;
   const store = getStore();
-  const { program, role, userId } = await requireProgramReadBySlug(slug, preview);
+  const {
+    program: rawProgram,
+    role,
+    userId,
+    isPreviewMode,
+  } = await requireProgramReadBySlug(slug, preview);
+  const program = await resolvePublishedProgram(rawProgram, {
+    allowDraft: isPreviewMode,
+  });
 
   const allMeasures = flattenMeasures(program);
   const mc = allMeasures.find((x) => x.measure.id === measureId);

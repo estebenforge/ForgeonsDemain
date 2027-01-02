@@ -9,27 +9,10 @@ export async function GET(request: Request) {
   const { user } = authRes;
 
   const store = getStore();
-  const [organizations, allPrograms] = await Promise.all([
+  const [organizations, myPrograms] = await Promise.all([
     store.listUserOrganizations(user.id),
-    store.listPrograms(),
+    store.listUserProgramSummaries(user.id),
   ]);
-
-  const myPrograms = (
-    await Promise.all(
-      allPrograms.map(async (p) => {
-        const role = await store.getRole(p.id, user.id);
-        if (!role && p.ownerId !== user.id) return null;
-        return {
-          id: p.id,
-          slug: p.slug,
-          title: p.title,
-          visibility: p.visibility,
-          version: p.version,
-          role: role ?? "proprietaire",
-        };
-      }),
-    )
-  ).filter(Boolean);
 
   return apiJson({
     user: {

@@ -168,4 +168,52 @@ describe("Bouclage macroéconomique v3 (déterministe)", () => {
       bigStimulus.endYear.baselineDettePctPib + 8,
     );
   });
+
+  it("n'inclut pas operation_bilan dans le déficit min/max et n'inverse jamais le cône d'incertitude", () => {
+    const bilanOnly = computeMacroLoopV3([
+      mkMeasure("m-bilan", "Rachat d'actifs publics", {
+        status: "chiffre",
+        kind: "depense",
+        amountEur: 50 * Md,
+        minEur: 40 * Md,
+        maxEur: 60 * Md,
+        displayUnit: "Md€",
+        horizon: "ponctuel",
+        yearOffset: 1,
+        macroChannel: "operation_bilan",
+      }),
+    ]);
+
+    for (const y of bilanOnly.years) {
+      // Le solde central reste encadré par le cône [deficitPctPibMax, deficitPctPibMin]
+      expect(y.deficitPctPibMin).toBeGreaterThanOrEqual(y.deficitPctPib);
+      expect(y.deficitPctPibMax).toBeLessThanOrEqual(y.deficitPctPib);
+      // L'opération de bilan ne fait pas plonger le déficit pire cas de 2 points de PIB
+      expect(Math.abs(y.deficitPctPibMax - y.deficitPctPib)).toBeLessThan(0.5);
+      // La dette reste encadrée et sans double comptage (sur +60 Md€ max, < +3 pts PIB vs baseline)
+      expect(y.dettePctPibMin).toBeLessThanOrEqual(y.dettePctPib);
+      expect(y.dettePctPibMax).toBeGreaterThanOrEqual(y.dettePctPib);
+    }
+    expect(
+      bilanOnly.years[0].dettePctPibMax - bilanOnly.years[0].baselineDettePctPib,
+    ).toBeLessThan(3);
+
+    // Programme restrictif (retour fiscal négatif) : le cône reste cohérent
+    const restrictive = computeMacroLoopV3([
+      mkMeasure("m-tax", "Hausse fiscale massive", {
+        status: "chiffre",
+        kind: "recette",
+        amountEur: 40 * Md,
+        displayUnit: "Md€",
+        horizon: "annuel",
+        macroChannel: "fiscalite_consommation_douanes",
+      }),
+    ]);
+    for (const y of restrictive.years) {
+      expect(y.deficitPctPibMin).toBeGreaterThanOrEqual(y.deficitPctPib);
+      expect(y.deficitPctPibMax).toBeLessThanOrEqual(y.deficitPctPib);
+      expect(y.dettePctPibMin).toBeLessThanOrEqual(y.dettePctPib);
+      expect(y.dettePctPibMax).toBeGreaterThanOrEqual(y.dettePctPib);
+    }
+  });
 });

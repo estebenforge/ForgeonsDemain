@@ -187,6 +187,38 @@ export class SqliteStore implements DataStore {
     return rows.map(mapProgram);
   }
 
+  async listPublicProgramSlugs(): Promise<Array<{ slug: string; updatedAt?: string }>> {
+    const db = await getReadyClient();
+    const { rows } = await db.execute(
+      "SELECT slug FROM programs WHERE visibility = 'public' ORDER BY stars DESC",
+    );
+    return rows.map((r) => ({ slug: str(r.slug) }));
+  }
+
+  async listUserPrograms(userId: string): Promise<Array<{ program: Program; role: Role }>> {
+    const all = await this.listPrograms();
+    const out: Array<{ program: Program; role: Role }> = [];
+    for (const p of all) {
+      const role =
+        (await this.getRole(p.id, userId)) ??
+        (p.ownerId === userId ? "proprietaire" : null);
+      if (role) out.push({ program: p, role });
+    }
+    return out;
+  }
+
+  async listUserProgramSummaries(userId: string) {
+    const items = await this.listUserPrograms(userId);
+    return items.map(({ program, role }) => ({
+      id: program.id,
+      slug: program.slug,
+      title: program.title,
+      visibility: program.visibility,
+      version: program.version,
+      role,
+    }));
+  }
+
   async getProgramBySlug(slug: string): Promise<Program | null> {
     const db = await getReadyClient();
     const { rows } = await db.execute({

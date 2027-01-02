@@ -1,4 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { newMeasure } from "@/lib/factories";
+import { cloneMeasure } from "@/lib/fork";
+import {
+  measureToCostingInputV2,
+  parseLegacyEcology,
+} from "../legacy-adapter";
 import {
   applyCitizenOverlayV2,
   axisQualificationV2Schema,
@@ -298,5 +304,60 @@ describe("Chiffrage v2 — Simulations citoyennes & validation Zod", () => {
         type: "financee_par",
       }).success,
     ).toBe(false);
+  });
+
+  it("initialise toute nouvelle mesure en non_chiffre (jamais 0 €) et parse les séparateurs de milliers", () => {
+    const fresh = newMeasure();
+    expect(fresh.budgetV2?.status).toBe("non_chiffre");
+    const inp = measureToCostingInputV2(fresh, "b-1", "Bloc");
+    expect(inp.budget.status).toBe("non_chiffre");
+
+    const parsedBudget = parseLegacyBudgetDisplay("− 1 500 M€/an");
+    expect(parsedBudget.status).toBe("chiffre");
+    if (parsedBudget.status === "chiffre") {
+      expect(parsedBudget.amountEur).toBe(1_500_000_000);
+      expect(parsedBudget.kind).toBe("depense");
+    }
+
+    const parsedEco = parseLegacyEcology({
+      ...fresh,
+      costing: {
+        ...fresh.costing,
+        sols: { display: "− 1 600 ha", value: -1600 },
+      },
+    });
+    expect(parsedEco.physical?.solsHectares).toBe(-1600);
+  });
+
+  it("préserve budgetV2, ecologieV2, status, sources et smart lors d'une pioche (cloneMeasure)", () => {
+    const srcMeasure = {
+      ...newMeasure(),
+      id: "m-src",
+      title: "Isolation thermique",
+      status: "validee" as const,
+      budgetV2: {
+        status: "chiffre" as const,
+        kind: "depense" as const,
+        amountEur: 5_000_000_000,
+        displayUnit: "Md€" as const,
+        horizon: "annuel" as const,
+      },
+      ecologieV2: {
+        axes: { climat_attenuation: { state: "favorable" as const } },
+        physical: { co2TonnesPerYear: -2_000_000 },
+      },
+      sources: [{ label: "ADEME", url: "https://www.ademe.fr" }],
+    };
+
+    const cloned = cloneMeasure(srcMeasure, {
+      slug: "prog-source",
+      programTitle: "Programme source",
+    });
+    expect(cloned.id).not.toBe(srcMeasure.id);
+    expect(cloned.budgetV2).toEqual(srcMeasure.budgetV2);
+    expect(cloned.ecologieV2).toEqual(srcMeasure.ecologieV2);
+    expect(cloned.status).toBe("validee");
+    expect(cloned.sources).toEqual(srcMeasure.sources);
+    expect(cloned.copiedFrom?.sourceRef).toContain("m-src@prog-source");
   });
 });

@@ -650,6 +650,63 @@ export class PrismaStore implements DataStore {
     return rows.map(mapProgram);
   }
 
+  async listPublicProgramSlugs(): Promise<Array<{ slug: string; updatedAt?: string }>> {
+    const prisma = getPrisma();
+    const rows = await prisma.program.findMany({
+      where: { visibility: "public" },
+      select: { slug: true, updatedAt: true },
+      orderBy: { createdAt: "asc" },
+    });
+    return rows.map((r) => ({
+      slug: r.slug,
+      updatedAt: r.updatedAt.toISOString(),
+    }));
+  }
+
+  async listUserPrograms(userId: string): Promise<Array<{ program: Program; role: Role }>> {
+    const prisma = getPrisma();
+    const rows = await prisma.program.findMany({
+      where: {
+        OR: [{ ownerId: userId }, { members: { some: { userId } } }],
+      },
+      orderBy: { createdAt: "asc" },
+      include: {
+        ...PROGRAM_TREE_INCLUDE,
+        members: { where: { userId }, select: { role: true } },
+      },
+    });
+    return rows.map((row) => ({
+      program: mapProgram(row),
+      role: (row.members[0]?.role as Role | undefined) ?? "proprietaire",
+    }));
+  }
+
+  async listUserProgramSummaries(userId: string) {
+    const prisma = getPrisma();
+    const rows = await prisma.program.findMany({
+      where: {
+        OR: [{ ownerId: userId }, { members: { some: { userId } } }],
+      },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        slug: true,
+        title: true,
+        visibility: true,
+        versionLabel: true,
+        members: { where: { userId }, select: { role: true } },
+      },
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      slug: r.slug,
+      title: r.title,
+      visibility: r.visibility as Visibility,
+      version: normalizeVersionLabel(r.versionLabel),
+      role: (r.members[0]?.role as Role | undefined) ?? "proprietaire",
+    }));
+  }
+
   async getProgramBySlug(slug: string): Promise<Program | null> {
     const prisma = getPrisma();
     const row = await prisma.program.findUnique({
@@ -684,6 +741,7 @@ export class PrismaStore implements DataStore {
           resume: program.resume,
           starsCount: program.stars,
           forksCount: program.forks,
+          ...(program.forkedFrom ? { forkedFromProgramId: program.forkedFrom } : {}),
           ...(program.macroBudget
             ? { macroBudget: toJsonInput(program.macroBudget) }
             : {}),
@@ -1209,15 +1267,32 @@ export class PrismaStore implements DataStore {
 
     const existingCosting =
       asJson<IndicativeCosting>(current.legacyCosting) ?? DEFAULT_COSTING;
-    const nextCosting = patch.costing
-      ? {
-          budget: patch.costing.budget ?? existingCosting.budget,
-          co2: patch.costing.co2 ?? existingCosting.co2,
-          sols: patch.costing.sols ?? existingCosting.sols,
-          biodiversite: patch.costing.biodiversite ?? existingCosting.biodiversite,
-          eau: patch.costing.eau ?? existingCosting.eau,
-        }
-      : undefined;
+    const isEmptyEcologyReset =
+      patch.ecologieV2 !== undefined &&
+      Object.values(patch.ecologieV2.axes ?? {}).every(
+        (q) => !q || (q.state === "neutre" && !q.justification && !q.sourceUrl),
+      ) &&
+      patch.ecologieV2.physical?.co2TonnesPerYear === undefined &&
+      patch.ecologieV2.physical?.solsHectares === undefined &&
+      patch.ecologieV2.physical?.eauMillionM3PerYear === undefined;
+    const nextCosting =
+      patch.costing || isEmptyEcologyReset
+        ? {
+            budget: patch.costing?.budget ?? existingCosting.budget,
+            co2: isEmptyEcologyReset
+              ? { display: "n/a" }
+              : (patch.costing?.co2 ?? existingCosting.co2),
+            sols: isEmptyEcologyReset
+              ? { display: "n/a" }
+              : (patch.costing?.sols ?? existingCosting.sols),
+            biodiversite: isEmptyEcologyReset
+              ? { display: "≈" }
+              : (patch.costing?.biodiversite ?? existingCosting.biodiversite),
+            eau: isEmptyEcologyReset
+              ? { display: "n/a" }
+              : (patch.costing?.eau ?? existingCosting.eau),
+          }
+        : undefined;
 
     await prisma.$transaction(async (tx) => {
       await tx.measure.update({
@@ -1226,6 +1301,14 @@ export class PrismaStore implements DataStore {
           ...(patch.title !== undefined ? { title: patch.title } : {}),
           ...(patch.body !== undefined ? { body: patch.body } : {}),
           ...(patch.status !== undefined ? { status: patch.status } : {}),
+          ...(patch.reuses !== undefined ? { reuses: patch.reuses } : {}),
+          ...(patch.copiedFrom !== undefined
+            ? {
+                copiedFromSnapshot: patch.copiedFrom
+                  ? toJsonInput(patch.copiedFrom)
+                  : Prisma.DbNull,
+              }
+            : {}),
           ...((() => {
             const merged = mergeLegacyWithMacroV3(
               current.legacyCosting,
@@ -1297,6 +1380,14 @@ export class PrismaStore implements DataStore {
         ...(patch.keyMeasureId !== undefined
           ? { keyMeasureId: patch.keyMeasureId }
           : {}),
+        ...(patch.reuses !== undefined ? { reuses: patch.reuses } : {}),
+        ...(patch.copiedFrom !== undefined
+          ? {
+              copiedFromSnapshot: patch.copiedFrom
+                ? toJsonInput(patch.copiedFrom)
+                : Prisma.DbNull,
+            }
+          : {}),
         ...(patch.sources !== undefined
           ? { sources: toJsonInput(patch.sources ?? []) }
           : {}),
@@ -1316,6 +1407,14 @@ export class PrismaStore implements DataStore {
       data: {
         ...(patch.title !== undefined ? { title: patch.title } : {}),
         ...(patch.intro !== undefined ? { intro: patch.intro ?? null } : {}),
+        ...(patch.reuses !== undefined ? { reuses: patch.reuses } : {}),
+        ...(patch.copiedFrom !== undefined
+          ? {
+              copiedFromSnapshot: patch.copiedFrom
+                ? toJsonInput(patch.copiedFrom)
+                : Prisma.DbNull,
+            }
+          : {}),
         ...(patch.sources !== undefined
           ? { sources: toJsonInput(patch.sources ?? []) }
           : {}),
@@ -1340,6 +1439,14 @@ export class PrismaStore implements DataStore {
       data: {
         ...(patch.title !== undefined ? { title: patch.title } : {}),
         ...(patch.intro !== undefined ? { intro: patch.intro ?? null } : {}),
+        ...(patch.reuses !== undefined ? { reuses: patch.reuses } : {}),
+        ...(patch.copiedFrom !== undefined
+          ? {
+              copiedFromSnapshot: patch.copiedFrom
+                ? toJsonInput(patch.copiedFrom)
+                : Prisma.DbNull,
+            }
+          : {}),
         ...(patch.sources !== undefined
           ? { sources: toJsonInput(patch.sources ?? []) }
           : {}),
@@ -1375,7 +1482,11 @@ export class PrismaStore implements DataStore {
             title: c.title,
             intro: c.intro ?? null,
             order: cIdx,
+            reuses: c.reuses ?? 0,
             sources: toJsonInput(c.sources ?? []),
+            ...(c.copiedFrom
+              ? { copiedFromSnapshot: toJsonInput(c.copiedFrom) }
+              : {}),
           },
         });
         for (let iIdx = 0; iIdx < c.intentions.length; iIdx++) {
@@ -1387,23 +1498,15 @@ export class PrismaStore implements DataStore {
               title: i.title,
               sens: i.sens,
               order: iIdx,
+              reuses: i.reuses ?? 0,
               sources: toJsonInput(i.sources ?? []),
+              ...(i.copiedFrom
+                ? { copiedFromSnapshot: toJsonInput(i.copiedFrom) }
+                : {}),
             },
           });
           for (let mIdx = 0; mIdx < i.measures.length; mIdx++) {
-            const m = i.measures[mIdx];
-            await tx.measure.create({
-              data: {
-                id: m.id,
-                intentionId: i.id,
-                title: m.title,
-                body: m.body,
-                order: mIdx,
-                starsCount: m.stars ?? 0,
-                legacyCosting: toJsonInput(m.costing ?? DEFAULT_COSTING),
-                sources: toJsonInput(m.sources ?? []),
-              },
-            });
+            await createMeasureRowTx(tx, i.id, i.measures[mIdx], mIdx);
           }
           if (i.keyMeasureId && i.measures.some((m) => m.id === i.keyMeasureId)) {
             await tx.intention.update({
@@ -1449,22 +1552,20 @@ export class PrismaStore implements DataStore {
             title: i.title,
             sens: i.sens,
             order: iIdx,
+            reuses: i.reuses ?? 0,
             sources: toJsonInput(i.sources ?? []),
+            ...(i.copiedFrom
+              ? { copiedFromSnapshot: toJsonInput(i.copiedFrom) }
+              : {}),
           },
         });
         for (let mIdx = 0; mIdx < i.measures.length; mIdx++) {
-          const m = i.measures[mIdx];
-          await tx.measure.create({
-            data: {
-              id: m.id,
-              intentionId: i.id,
-              title: m.title,
-              body: m.body,
-              order: mIdx,
-              starsCount: m.stars ?? 0,
-              legacyCosting: toJsonInput(m.costing ?? DEFAULT_COSTING),
-              sources: toJsonInput(m.sources ?? []),
-            },
+          await createMeasureRowTx(tx, i.id, i.measures[mIdx], mIdx);
+        }
+        if (i.keyMeasureId && i.measures.some((m) => m.id === i.keyMeasureId)) {
+          await tx.intention.update({
+            where: { id: i.id },
+            data: { keyMeasureId: i.keyMeasureId },
           });
         }
       }
@@ -1498,19 +1599,7 @@ export class PrismaStore implements DataStore {
         },
       });
       for (let mIdx = 0; mIdx < intention.measures.length; mIdx++) {
-        const m = intention.measures[mIdx];
-        await tx.measure.create({
-          data: {
-            id: m.id,
-            intentionId: intention.id,
-            title: m.title,
-            body: m.body,
-            order: mIdx,
-            starsCount: m.stars ?? 0,
-            legacyCosting: toJsonInput(m.costing ?? DEFAULT_COSTING),
-            sources: toJsonInput(m.sources ?? []),
-          },
-        });
+        await createMeasureRowTx(tx, intention.id, intention.measures[mIdx], mIdx);
       }
       if (
         intention.keyMeasureId &&
@@ -1535,22 +1624,8 @@ export class PrismaStore implements DataStore {
     });
     if (!intention) return;
     const count = await prisma.measure.count({ where: { intentionId } });
-    await prisma.measure.create({
-      data: {
-        id: measure.id,
-        intentionId,
-        title: measure.title,
-        body: measure.body,
-        order: count,
-        starsCount: measure.stars ?? 0,
-        reuses: measure.reuses ?? 0,
-        legacyCosting: toJsonInput(measure.costing ?? DEFAULT_COSTING),
-        ...(measure.smart ? { smartObjective: toJsonInput(measure.smart) } : {}),
-        ...(measure.copiedFrom
-          ? { copiedFromSnapshot: toJsonInput(measure.copiedFrom) }
-          : {}),
-        sources: toJsonInput(measure.sources ?? []),
-      },
+    await prisma.$transaction(async (tx) => {
+      await createMeasureRowTx(tx, intentionId, measure, count);
     });
   }
 
@@ -3541,10 +3616,66 @@ function mapDbMeasureBudgetV2(m: {
       ...(m.budgetNote ? { note: m.budgetNote } : {}),
     };
   }
-  if (m.budgetNote) {
-    return { status: "non_chiffre", note: m.budgetNote };
+  // Toujours retourner explicitement `non_chiffre` (jamais `undefined`) pour
+  // empêcher la résurrection silencieuse d'un ancien montant `legacyCosting`.
+  return {
+    status: "non_chiffre",
+    ...(m.budgetNote ? { note: m.budgetNote } : {}),
+  };
+}
+
+/** Crée une ligne Measure complète (chiffrage v2, éco v2, _macroV3, SMART, sources, provenance). */
+async function createMeasureRowTx(
+  tx: Prisma.TransactionClient,
+  intentionId: string,
+  m: Measure,
+  order: number,
+): Promise<void> {
+  const mergedLegacy =
+    mergeLegacyWithMacroV3(
+      m.costing ?? DEFAULT_COSTING,
+      m.costing ?? DEFAULT_COSTING,
+      m.budgetV2,
+    ) ?? (m.costing ?? DEFAULT_COSTING);
+
+  await tx.measure.create({
+    data: {
+      id: m.id,
+      intentionId,
+      title: m.title,
+      body: m.body,
+      order,
+      status: m.status ?? "idee",
+      starsCount: m.stars ?? 0,
+      reuses: m.reuses ?? 0,
+      legacyCosting: toJsonInput(mergedLegacy),
+      ...(m.budgetV2 ? toDbBudgetColumns(m.budgetV2) : {}),
+      ...(m.ecologieV2?.physical ? toDbPhysicalColumns(m.ecologieV2.physical) : {}),
+      ...(m.smart ? { smartObjective: toJsonInput(m.smart) } : {}),
+      ...(m.copiedFrom ? { copiedFromSnapshot: toJsonInput(m.copiedFrom) } : {}),
+      sources: toJsonInput(m.sources ?? []),
+    },
+  });
+
+  if (m.ecologieV2) {
+    const ecoRows = BUDGET_VERT_AXES.map((axis) => {
+      const q = m.ecologieV2?.axes[axis];
+      if (!q || (q.state === "neutre" && !q.justification && !q.sourceUrl)) {
+        return null;
+      }
+      return {
+        measureId: m.id,
+        axis,
+        state: q.state,
+        justification: q.justification ?? null,
+        sourceUrl: q.sourceUrl ?? null,
+        methodologyVersion: "v2",
+      };
+    }).filter((r): r is NonNullable<typeof r> => r !== null);
+    if (ecoRows.length > 0) {
+      await tx.measureEcoAssessment.createMany({ data: ecoRows });
+    }
   }
-  return undefined;
 }
 
 function mapDbMeasureEcologyV2(m: {

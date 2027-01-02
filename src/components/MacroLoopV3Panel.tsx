@@ -407,6 +407,8 @@ export function MacroLoopV3Panel({
 
   function commitInlineEdit(measureId: string) {
     if (!editDraft) return;
+    const existingItem = inputs.find((item) => item.measureId === measureId);
+    const prevBudget = existingItem?.budget;
     let nextBudget: MeasureBudgetV2;
     if (editDraft.status === "chiffre") {
       const parsed = Number(editDraft.amount.replace(",", "."));
@@ -414,13 +416,42 @@ export function MacroLoopV3Panel({
         setEditFeedback("Montant numérique invalide.");
         return;
       }
-      const amountEur = toCanonicalEur(parsed, editDraft.unit);
+      let amountEur: number;
+      try {
+        amountEur = toCanonicalEur(parsed, editDraft.unit);
+      } catch {
+        setEditFeedback("Montant hors limites.");
+        return;
+      }
+      // Préserver la fourchette min/max existante (si cohérente avec le nouveau montant) et yearOffset
+      const keepMin =
+        prevBudget?.status === "chiffre" &&
+        prevBudget.minEur !== undefined &&
+        prevBudget.minEur <= amountEur
+          ? prevBudget.minEur
+          : undefined;
+      const keepMax =
+        prevBudget?.status === "chiffre" &&
+        prevBudget.maxEur !== undefined &&
+        prevBudget.maxEur >= amountEur
+          ? prevBudget.maxEur
+          : undefined;
+      const keepYearOffset =
+        editDraft.horizon === "ponctuel" &&
+        prevBudget?.status === "chiffre" &&
+        prevBudget.yearOffset
+          ? prevBudget.yearOffset
+          : undefined;
+
       nextBudget = {
         status: "chiffre",
         kind: editDraft.kind,
         amountEur,
+        ...(keepMin !== undefined ? { minEur: keepMin } : {}),
+        ...(keepMax !== undefined ? { maxEur: keepMax } : {}),
         displayUnit: editDraft.unit,
         horizon: editDraft.horizon,
+        ...(keepYearOffset !== undefined ? { yearOffset: keepYearOffset } : {}),
         ...(editDraft.macroChannel ? { macroChannel: editDraft.macroChannel } : {}),
         ...(editDraft.sphere ? { sphere: editDraft.sphere } : {}),
         ...(editDraft.rampUp ? { rampUp: editDraft.rampUp } : {}),
@@ -746,6 +777,80 @@ export function MacroLoopV3Panel({
         </section>
       )}
 
+      {/* Transparence méthodologique publique (toujours visible en lecture) */}
+      {!editMode && (
+        <section className="card space-y-2.5 bg-creme-50/70 p-4 text-xs text-encre-soft">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="font-semibold text-encre">
+                Méthodologie v3 · modèle macroéconomique semi-structurel indicatif
+              </span>
+              <span className="ml-2 text-encre-muted">
+                (calibré sur INSEE Mésange, OFCE, HCFP, AFT — scénario « {activeScenario.label} »)
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowEquations((s) => !s)}
+                className="text-[11px] text-encre-muted underline hover:text-encre"
+              >
+                {showEquations ? "Masquer les 5 équations" : "Voir les 5 équations & hypothèses"}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  downloadFile(
+                    macroLoopToCsv(result),
+                    `bouclage-macro-${activeScenario.id}.csv`,
+                    "text/csv;charset=utf-8",
+                  )
+                }
+                className="btn px-2 py-0.5 text-[11px]"
+              >
+                CSV
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  downloadFile(
+                    JSON.stringify(
+                      { program: programTitle, scenario: activeScenario.label, ...result },
+                      null,
+                      2,
+                    ),
+                    `bouclage-macro-${activeScenario.id}.json`,
+                    "application/json;charset=utf-8",
+                  )
+                }
+                className="btn px-2 py-0.5 text-[11px]"
+              >
+                JSON
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-encre-muted">
+            <span>Croissance tendancielle : <b>{(activeScenario.croissanceReelleTendancielle * 100).toFixed(1)} %</b></span>
+            <span>Inflation : <b>{(activeScenario.inflationTendancielle * 100).toFixed(1)} %</b></span>
+            <span>Spread : <b>{activeScenario.spreadShockBps >= 0 ? "+" : ""}{activeScenario.spreadShockBps} pb</b></span>
+            <span>Multiplicateurs : <b>×{activeScenario.multiplierScale.toFixed(2)}</b></span>
+            <span>Maturité dette : <b>{activeScenario.maturiteMoyenneDetteAnnees} ans</b></span>
+            <span>OAT indexées : <b>{(activeScenario.partDetteIndexeeInflation * 100).toFixed(0)} %</b></span>
+          </div>
+
+          {showEquations && (
+            <div className="space-y-1 rounded border border-trait bg-surface p-3 font-mono text-[11px] text-encre-soft">
+              <div>1. Impulsion_t = Σ_c (Dép_c,t − Rec_c,t) × Mult_c,t × Scale (amortie si &gt; 2,5 % PIB)</div>
+              <div>2. PIB_réel_t = PIB_base_t × (1 + OutputGap(ImpulsionEff_t) + OffreInvest_t) → g_t = ΔPIB_réel</div>
+              <div>3. Inflation_t = π_tend + 0,65 × PassThrough_t + Surchauffe_t + ChocInflation_t</div>
+              <div>4. RetourFiscal_t = ΔPIB_réel_t × ÉlasticitéPO ({params.elasticiteRecettesPibNominal}) + ΔPrix × (Rec_base − 0,90 × Dép_base)</div>
+              <div>5. Dette_t = Dette_t−1 − SoldeTotal_t + OpérationsBilan_t (maturité {params.maturiteMoyenneDetteAnnees} ans + OATi {(params.partDetteIndexeeInflation * 100).toFixed(0)} %)</div>
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Graphique principal épuré */}
       <section className="card p-5">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -1008,29 +1113,63 @@ export function MacroLoopV3Panel({
           )}
         </section>
       ) : (
-        displayedAlerts.length > 0 && (
-          <div className="card p-4">
-            <div className="label mb-2">Points de vigilance ({displayedAlerts.length})</div>
-            <ul className="space-y-1.5 text-xs text-encre-soft">
-              {displayedAlerts.map((a) => (
-                <li key={a.id} className="flex items-start gap-2.5">
-                  <span
-                    aria-hidden
-                    className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
-                      a.severity === "critical"
-                        ? "bg-conteste"
-                        : a.severity === "warning"
-                          ? "bg-or"
-                          : "bg-verifie"
-                    }`}
-                  />
-                  <span>
-                    <b className="text-encre">{a.title}</b>
-                    {a.detail ? ` — ${a.detail}` : ""}
-                  </span>
-                </li>
-              ))}
-            </ul>
+        (result.alerts.length > 0 || (customVigilance && customVigilance.length > 0)) && (
+          <div className="card space-y-3 p-4">
+            {result.alerts.length > 0 && (
+              <div>
+                <div className="label mb-2">
+                  Alertes automatiques du moteur v3 ({result.alerts.length})
+                </div>
+                <ul className="space-y-1.5 text-xs text-encre-soft">
+                  {result.alerts.map((a) => (
+                    <li key={a.id} className="flex items-start gap-2.5">
+                      <span
+                        aria-hidden
+                        className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
+                          a.severity === "critical"
+                            ? "bg-conteste"
+                            : a.severity === "warning"
+                              ? "bg-or"
+                              : "bg-verifie"
+                        }`}
+                      />
+                      <span>
+                        <b className="text-encre">{a.title}</b>
+                        {a.detail ? ` — ${a.detail}` : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {customVigilance && customVigilance.length > 0 && (
+              <div className={result.alerts.length > 0 ? "border-t border-trait pt-3" : ""}>
+                <div className="label mb-2">
+                  Points de vigilance ajoutés par l&apos;auteur ({customVigilance.length})
+                </div>
+                <ul className="space-y-1.5 text-xs text-encre-soft">
+                  {customVigilance.map((a) => (
+                    <li key={a.id} className="flex items-start gap-2.5">
+                      <span
+                        aria-hidden
+                        className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
+                          a.severity === "critical"
+                            ? "bg-conteste"
+                            : a.severity === "warning"
+                              ? "bg-or"
+                              : "bg-verifie"
+                        }`}
+                      />
+                      <span>
+                        <b className="text-encre">{a.title}</b>
+                        {a.detail ? ` — ${a.detail}` : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
         )
       )}

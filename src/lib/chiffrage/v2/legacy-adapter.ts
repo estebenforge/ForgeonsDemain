@@ -19,16 +19,26 @@ import type {
 export function parseLegacyBudgetDisplay(display: string | undefined): MeasureBudgetV2 {
   if (!display) return { status: "non_chiffre" };
   const raw = display.trim();
-  if (!raw || raw === "—" || /^n\/a$/i.test(raw) || raw === "≈") {
+  if (
+    !raw ||
+    raw === "—" ||
+    /^n\/a$/i.test(raw) ||
+    raw === "≈" ||
+    /^non\s+chiffr/i.test(raw)
+  ) {
     return { status: "non_chiffre" };
   }
 
   const normalized = raw.replace(/[−–—]/g, "-");
-  const match = normalized.match(/([+-])?\s*([0-9]+(?:[.,][0-9]+)?)\s*(Md|M|k)?/i);
+  const match = normalized.match(
+    /([+-])?\s*([0-9]+(?:[\s\u00A0\u202F][0-9]{3})*(?:[.,][0-9]+)?)\s*(Md|M|k)?/i,
+  );
   if (!match) return { status: "non_chiffre" };
 
   const sign = match[1] ?? "";
-  const num = Number.parseFloat(match[2].replace(",", "."));
+  const num = Number.parseFloat(
+    match[2].replace(/[\s\u00A0\u202F]/g, "").replace(",", "."),
+  );
   if (!Number.isFinite(num)) return { status: "non_chiffre" };
 
   if (num === 0) {
@@ -65,10 +75,14 @@ function parseLegacyNumberWithUnit(
 ): number | undefined {
   if (!display) return undefined;
   const normalized = display.trim().replace(/[−–—]/g, "-");
-  const match = normalized.match(/([+-])?\s*([0-9]+(?:[.,][0-9]+)?)\s*([a-zA-Zµ²³]+)?/);
+  const match = normalized.match(
+    /([+-])?\s*([0-9]+(?:[\s\u00A0\u202F][0-9]{3})*(?:[.,][0-9]+)?)\s*([a-zA-Zµ²³]+)?/,
+  );
   if (!match) return undefined;
   const sign = match[1] === "-" ? -1 : 1;
-  const num = Number.parseFloat(match[2].replace(",", "."));
+  const num = Number.parseFloat(
+    match[2].replace(/[\s\u00A0\u202F]/g, "").replace(",", "."),
+  );
   if (!Number.isFinite(num) || num === 0) return undefined;
   const token = (match[3] ?? "").toLowerCase();
   const mult = unitMultipliers[token] ?? 1;

@@ -3,6 +3,7 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { ProgramHeader } from "@/components/ProgramHeader";
 import { StarCount } from "@/components/ui";
 import { requireProgramReadBySlug } from "@/lib/auth/guards";
+import { resolvePublishedProgram } from "@/lib/published";
 import { topMeasuresByStars, attesteCount } from "@/lib/derived";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +19,8 @@ export default async function TopMesuresPage({
 }) {
   const { slug } = await params;
   const sp = await searchParams;
-  const { program, role } = await requireProgramReadBySlug(slug);
+  const { program: rawProgram, role } = await requireProgramReadBySlug(slug);
+  const program = await resolvePublishedProgram(rawProgram);
 
   const sort = sp.sort === "attestations" ? "attestations" : "stars";
   const blocId = sp.bloc && program.blocs.some((b) => b.id === sp.bloc) ? sp.bloc : "";

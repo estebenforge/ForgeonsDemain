@@ -12,7 +12,7 @@ COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 # Build sans dépendre d'une base live ; Prisma 7 génère le client TS pur en WASM.
 ENV DB_DRIVER=memory
-RUN npx prisma generate && npm run build
+RUN npm run build
 
 FROM node:22-slim AS runner
 WORKDIR /app
@@ -21,6 +21,8 @@ ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
+# Plafond heap V8 adapté au conteneur VPS (384 MiB RAM / 0 swap)
+ENV NODE_OPTIONS="--max-old-space-size=220"
 
 # Code serveur compilé appartenant à root (lecture seule pour le processus node)
 COPY --from=builder /app/.next/standalone ./
@@ -35,7 +37,7 @@ USER node
 
 EXPOSE 3000
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+# Le healthcheck HTTP (/api/health) est assuré par Coolify/Traefik côté hôte
+# afin d'éviter de lancer un 2e processus Node (~45 MiB RSS) toutes les 30 s dans 384 MiB sans swap.
 
 CMD ["node", "server.js"]

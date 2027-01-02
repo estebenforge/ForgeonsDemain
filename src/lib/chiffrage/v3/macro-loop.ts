@@ -252,6 +252,8 @@ export function computeMacroLoopV3(
   const yearlyRecMin = Array(H).fill(0);
   const yearlyRecMax = Array(H).fill(0);
   const yearlyBilan = Array(H).fill(0);
+  const yearlyBilanMin = Array(H).fill(0);
+  const yearlyBilanMax = Array(H).fill(0);
 
   let staticMandatDep = 0;
   let staticMandatRec = 0;
@@ -318,13 +320,15 @@ export function computeMacroLoopV3(
         const val = b.amountEur * w;
         if (ch === "operation_bilan") {
           yearlyBilan[t] += val;
+          yearlyBilanMin[t] += effMin * w;
+          yearlyBilanMax[t] += effMax * w;
           channelSeries[ch].bilan[t] += val;
         } else {
           yearlyDepCentral[t] += val;
+          yearlyDepMin[t] += effMin * w;
+          yearlyDepMax[t] += effMax * w;
           channelSeries[ch].dep[t] += val;
         }
-        yearlyDepMin[t] += effMin * w;
-        yearlyDepMax[t] += effMax * w;
       } else if (b.kind === "recette") {
         const val = b.amountEur * w;
         yearlyRecCentral[t] += val;
@@ -485,15 +489,35 @@ export function computeMacroLoopV3(
     // Dette brute Maastricht inclut les opérations de bilan (ex. nationalisations indemnisées)
     progDette = Math.round(progDette - soldeTotalEur + yearlyBilan[t]);
 
-    // Bornes min / max (meilleur cas = recMax - depMin ; pire cas = recMin - depMax)
-    const soldeBest = Math.round(
-      baseSolde + (yearlyRecMax[t] - yearlyDepMin[t]) + effetRetourFiscalEur * 0.8,
+    // Bornes min / max symétriques autour de la trajectoire centrale
+    // (meilleur cas = recMax - depMin, pire cas = recMin - depMax ; opérations de bilan
+    //  strictement séparées du solde Maastricht et comptées 1× dans la dette brute).
+    const retourBest =
+      effetRetourFiscalEur >= 0
+        ? effetRetourFiscalEur * 1.15
+        : effetRetourFiscalEur * 0.85;
+    const retourWorst =
+      effetRetourFiscalEur >= 0
+        ? effetRetourFiscalEur * 0.7
+        : effetRetourFiscalEur * 1.2;
+    const soldeBestRaw =
+      baseSolde +
+      (yearlyRecMax[t] - yearlyDepMin[t]) +
+      retourBest -
+      deltaChargeInteretsEur * 0.8;
+    const soldeWorstRaw =
+      baseSolde +
+      (yearlyRecMin[t] - yearlyDepMax[t]) +
+      retourWorst -
+      deltaChargeInteretsEur * 1.25;
+    const soldeBest = Math.round(Math.max(soldeTotalEur, soldeBestRaw));
+    const soldeWorst = Math.round(Math.min(soldeTotalEur, soldeWorstRaw));
+    progDetteMin = Math.round(
+      Math.min(progDette, progDetteMin - soldeBest + yearlyBilanMin[t]),
     );
-    const soldeWorst = Math.round(
-      baseSolde + (yearlyRecMin[t] - yearlyDepMax[t]) - deltaChargeInteretsEur * 1.25,
+    progDetteMax = Math.round(
+      Math.max(progDette, progDetteMax - soldeWorst + yearlyBilanMax[t]),
     );
-    progDetteMin = Math.round(progDetteMin - soldeBest);
-    progDetteMax = Math.round(progDetteMax - soldeWorst + yearlyBilan[t] * 1.3);
 
     years.push({
       yearIndex: t + 1,

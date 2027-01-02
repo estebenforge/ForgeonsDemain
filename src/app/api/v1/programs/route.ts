@@ -23,33 +23,40 @@ export async function GET(request: Request) {
   const mineOnly = url.searchParams.get("mine") === "1";
 
   const store = getStore();
-  const allPrograms = await store.listPrograms();
+  const userPrograms = await store.listUserPrograms(user.id);
+  const roleByProgramId = new Map(userPrograms.map((x) => [x.program.id, x.role]));
 
-  const items = (
-    await Promise.all(
-      allPrograms.map(async (p) => {
-        const role = await store.getRole(p.id, user.id);
-        const isMember = role !== null || p.ownerId === user.id;
-        if (mineOnly && !isMember) return null;
-        if (p.visibility !== "public" && !isMember) return null;
+  const visiblePrograms = mineOnly
+    ? userPrograms.map((x) => x.program)
+    : (() => {
+        const byId = new Map(userPrograms.map((x) => [x.program.id, x.program]));
+        return store.listPublicPrograms().then((pub) => {
+          for (const p of pub) {
+            if (!byId.has(p.id)) byId.set(p.id, p);
+          }
+          return [...byId.values()];
+        });
+      })();
 
-        return {
-          id: p.id,
-          slug: p.slug,
-          title: p.title,
-          resume: p.resume,
-          visibility: p.visibility,
-          version: p.version,
-          organizationId: p.organizationId ?? null,
-          myRole: role,
-          blocsCount: p.blocs.length,
-          measuresCount: flattenMeasures(p).length,
-          stars: p.stars,
-          forks: p.forks,
-        };
-      }),
-    )
-  ).filter(Boolean);
+  const resolvedPrograms = await visiblePrograms;
+
+  const items = resolvedPrograms.map((p) => {
+    const role = roleByProgramId.get(p.id) ?? null;
+    return {
+      id: p.id,
+      slug: p.slug,
+      title: p.title,
+      resume: p.resume,
+      visibility: p.visibility,
+      version: p.version,
+      organizationId: p.organizationId ?? null,
+      myRole: role,
+      blocsCount: p.blocs.length,
+      measuresCount: flattenMeasures(p).length,
+      stars: p.stars,
+      forks: p.forks,
+    };
+  });
 
   return apiJson({ programs: items });
 }

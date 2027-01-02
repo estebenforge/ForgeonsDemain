@@ -119,6 +119,34 @@ export class MemoryStore implements DataStore {
     return PROGRAMS.filter((p) => p.visibility === "public");
   }
 
+  async listPublicProgramSlugs(): Promise<Array<{ slug: string; updatedAt?: string }>> {
+    return PROGRAMS.filter((p) => p.visibility === "public").map((p) => ({
+      slug: p.slug,
+    }));
+  }
+
+  async listUserPrograms(userId: string): Promise<Array<{ program: Program; role: Role }>> {
+    const out: Array<{ program: Program; role: Role }> = [];
+    for (const p of PROGRAMS) {
+      const m = MEMBERSHIPS.find((x) => x.programId === p.id && x.userId === userId);
+      const role = m?.role ?? (p.ownerId === userId ? "proprietaire" : null);
+      if (role) out.push({ program: p, role });
+    }
+    return out;
+  }
+
+  async listUserProgramSummaries(userId: string) {
+    const items = await this.listUserPrograms(userId);
+    return items.map(({ program, role }) => ({
+      id: program.id,
+      slug: program.slug,
+      title: program.title,
+      visibility: program.visibility,
+      version: program.version,
+      role,
+    }));
+  }
+
   async getProgramBySlug(slug: string): Promise<Program | null> {
     return PROGRAMS.find((p) => p.slug === slug) ?? null;
   }

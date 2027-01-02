@@ -8,6 +8,8 @@ import {
   requireApiUser,
 } from "@/lib/api/auth";
 import { getStore } from "@/lib/db";
+import { canEditBudget } from "@/lib/permissions";
+import { resolvePublishedProgram } from "@/lib/published";
 import {
   computeBudgetV2,
   computeEmpreinteV2,
@@ -35,7 +37,16 @@ export async function GET(
   const access = await getApiProgramReadAccess(id, authRes.user);
   if ("response" in access) return access.response;
 
-  const { program, role } = access;
+  const { program: rawProgram, role } = access;
+  const canSeeDraft =
+    role === "proprietaire" ||
+    role === "collaborateur" ||
+    role === "referent" ||
+    canEditBudget(role) ||
+    rawProgram.ownerId === authRes.user.id;
+  const program = await resolvePublishedProgram(rawProgram, {
+    allowDraft: canSeeDraft,
+  });
   const inputs = programToCostingInputsV2(program);
   const budgetV2 = computeBudgetV2(inputs, macroLegacyToV2(program.macroBudget));
   const empreinteV2 = computeEmpreinteV2(inputs);

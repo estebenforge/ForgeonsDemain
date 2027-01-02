@@ -9,11 +9,10 @@ export async function GET() {
   if (!uid) return NextResponse.json([], { headers: PRIVATE_HEADERS });
 
   const store = getStore();
-  const programs = await store.listPrograms();
+  const userPrograms = await store.listUserPrograms(uid);
   const targets = [];
 
-  for (const p of programs) {
-    const role = await store.getRole(p.id, uid);
+  for (const { program: p, role } of userPrograms) {
     if (!canEdit(role)) continue;
 
     targets.push({

@@ -116,23 +116,14 @@ export default async function MesProgrammesPage() {
   }
 
   const store = getStore();
-  const allPrograms = await store.listPrograms();
+  const userPrograms = await store.listUserPrograms(userId);
 
-  const mine = (
-    await Promise.all(
-      allPrograms.map(async (program): Promise<ProgramItem | null> => {
-        const role = await store.getRole(program.id, userId);
-        const isOwner = program.ownerId === userId;
-        if (!isOwner && role === null) return null;
-        return {
-          program,
-          role,
-          isOwner,
-          measuresCount: flattenMeasures(program).length,
-        };
-      }),
-    )
-  ).filter((item): item is ProgramItem => item !== null);
+  const mine: ProgramItem[] = userPrograms.map(({ program, role }) => ({
+    program,
+    role,
+    isOwner: program.ownerId === userId || role === "proprietaire",
+    measuresCount: flattenMeasures(program).length,
+  }));
 
   const privatePrograms = mine.filter((m) => m.program.visibility === "prive");
   const publicPrograms = mine.filter((m) => m.program.visibility === "public");
