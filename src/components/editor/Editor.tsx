@@ -94,6 +94,7 @@ export function Editor({
   // programme vide qu'on vient de créer).
   const [selection, setSelection] = useState<Selection>({ kind: "avant-propos" });
   const [saveState, setSaveState] = useState<SaveState>("idle");
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [showCommit, setShowCommit] = useState(false);
   const [, startTransition] = useTransition();
 
@@ -142,11 +143,29 @@ export function Editor({
   }
   function persist(run: () => Promise<unknown>) {
     setSaveState("saving");
+    setSaveError(null);
     startTransition(async () => {
-      await run();
-      flash();
+      try {
+        await run();
+        flash();
+      } catch (err) {
+        setSaveState("idle");
+        setSaveError(
+          err instanceof Error
+            ? err.message
+            : "Erreur lors de l'enregistrement. Vérifiez vos droits ou votre saisie.",
+        );
+      }
     });
   }
+
+  // Périmètre d'édition réel pour le rôle `referent` (évite les erreurs sur un bloc hors commission)
+  const isOutOfReferentScope = useMemo(() => {
+    if (role !== "referent") return false;
+    if (selection.kind === "avant-propos" || selection.kind === "programme") return true;
+    const activeBlocId = ctx.blocId;
+    return !activeBlocId || !scopedBlocIds.includes(activeBlocId);
+  }, [role, selection.kind, ctx.blocId, scopedBlocIds]);
 
   // ── Éditions ───────────────────────────────────────────────────────────────
   function updateMeasureLocal(id: string, patch: MeasurePatch) {
@@ -369,6 +388,23 @@ export function Editor({
         </div>
       </div>
 
+      {saveError && (
+        <div className="border-b border-conteste/40 bg-conteste/10 px-5 py-2.5 text-xs text-conteste">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
+            <span>
+              <b>Enregistrement impossible :</b> {saveError}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSaveError(null)}
+              className="underline hover:text-encre"
+            >
+              Fermer
+            </button>
+          </div>
+        </div>
+      )}
+
       {showCommit && (
         <div className="border-b border-trait bg-creme-50 px-5 py-4">
           <div className="mx-auto max-w-7xl">
@@ -376,8 +412,20 @@ export function Editor({
               programId={prog.id}
               slug={prog.slug}
               currentVersion={prog.version}
+              visibility={visibility}
+              isOwner={role === "proprietaire"}
               onClose={() => setShowCommit(false)}
-              onCommit={(v) => setProg((p) => ({ ...p, version: v }))}
+              onCommit={(v, meta) => {
+                setProg((p) => ({
+                  ...p,
+                  version: v,
+                  ...(meta?.published && meta.versionId
+                    ? { publishedVersionId: meta.versionId }
+                    : {}),
+                  ...(meta?.madePublic ? { visibility: "public" } : {}),
+                }));
+                if (meta?.madePublic) setVisibility("public");
+              }}
             />
           </div>
         </div>
@@ -415,9 +463,6 @@ export function Editor({
             <span className="label">Arborescence</span>
           </div>
           <div className="rounded-lg border border-trait bg-surface p-2">
-            <div className="mb-2 flex items-center gap-1 rounded-md border border-trait bg-creme-100 px-2 py-1.5 text-xs text-encre-muted">
-              ⧉ Coller une référence forgeons://…
-            </div>
             <ProgramTree
               program={prog}
               selection={selection}
@@ -444,6 +489,14 @@ export function Editor({
         </aside>
 
         <main>
+          {isOutOfReferentScope && (
+            <div className="mb-4 rounded-lg border border-or-border bg-or-bg/40 px-4 py-3 text-xs text-encre-soft">
+              <b className="text-encre">Lecture seule (périmètre commission) :</b> votre
+              rôle <b>Référent</b> limite l&apos;édition aux blocs qui vous sont assignés.
+              Sélectionnez un de vos blocs dans l&apos;arborescence pour enregistrer des
+              modifications.
+            </div>
+          )}
           {found?.kind === "measure" && (
             <MeasureEditor
               key={found.measure.id}

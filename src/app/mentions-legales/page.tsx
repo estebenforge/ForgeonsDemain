@@ -7,6 +7,7 @@ export const metadata: Metadata = {
 };
 
 export default function MentionsLegalesPage() {
+  const editorName = process.env.LEGAL_EDITOR_NAME || "Esteben";
   const contactEmail =
     process.env.LEGAL_CONTACT_EMAIL ||
     process.env.MAIL_FROM_EMAIL ||
@@ -27,12 +28,17 @@ export default function MentionsLegalesPage() {
         <section className="card space-y-2 p-5">
           <h2 className="text-base font-semibold">1. Éditeur de la plateforme</h2>
           <p className="text-encre-muted">
-            La plateforme <b>Forgeons Demain</b> est un projet open source dédié à la
-            construction, au chiffrage et au débat collaboratif autour de programmes
-            politiques.
+            La plateforme <b>Forgeons Demain</b> est un projet open source et non
+            commercial édité à titre non professionnel par une personne physique sous le
+            pseudonyme <b>{editorName}</b>.
           </p>
           <p className="text-encre-muted">
-            Contact éditeur &amp; signalement :{" "}
+            Conformément à l&apos;article 6 III-2 de la LCEN, les éléments
+            d&apos;identification personnelle de l&apos;éditeur ont été communiqués à
+            l&apos;hébergeur ci-dessous.
+          </p>
+          <p className="text-encre-muted">
+            Contact éditeur &amp; signalement de contenu illicite (art. 6 I-5 LCEN) :{" "}
             <a href={`mailto:${contactEmail}`} className="underline hover:text-encre">
               {contactEmail}
             </a>
@@ -43,9 +49,31 @@ export default function MentionsLegalesPage() {
           <h2 className="text-base font-semibold">2. Hébergement</h2>
           <p className="text-encre-muted">
             La plateforme et sa base de données sont hébergées sur un serveur privé
-            virtuel (VPS) exploité par <b>Hostinger International Ltd.</b> (61 Lordou
-            Vironos Street, 6023 Larnaca, Chypre — Union européenne).
+            virtuel (VPS) exploité par <b>Hostinger International Ltd.</b>, société privée
+            à responsabilité limitée immatriculée à Chypre :
           </p>
+          <ul className="list-disc space-y-1 pl-5 text-encre-muted">
+            <li>Adresse : 61 Lordou Vironos Street, 6023 Larnaca, Chypre (Union européenne)</li>
+            <li>
+              Contact &amp; signalement légal :{" "}
+              <a
+                href="https://www.hostinger.fr/contact"
+                target="_blank"
+                rel="noreferrer"
+                className="underline hover:text-encre"
+              >
+                hostinger.fr/contact
+              </a>{" "}
+              ·{" "}
+              <a
+                href="mailto:compliance@hostinger.com"
+                className="underline hover:text-encre"
+              >
+                compliance@hostinger.com
+              </a>{" "}
+              (Hostinger ne propose pas de support téléphonique).
+            </li>
+          </ul>
         </section>
 
         <section className="card space-y-2 p-5">

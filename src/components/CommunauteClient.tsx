@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import type { InvitationLink, ProgramGovernance, Role, User } from "@/types";
 import {
   assignableRoles,
@@ -66,6 +67,7 @@ export function CommunauteClient({
   initialLinks: InvitationLink[];
   initialGovernance: ProgramGovernance;
 }) {
+  const router = useRouter();
   const [members, setMembers] = useState<MemberRow[]>(initialMembers);
   const [blocReferents, setBlocReferents] =
     useState<Record<string, string[]>>(initialBlocReferents);
@@ -145,8 +147,14 @@ export function CommunauteClient({
         flash(res.error, true);
         return;
       }
+      setMembers((prev) =>
+        prev.some((m) => m.userId === res.member.userId)
+          ? prev.map((m) => (m.userId === res.member.userId ? res.member : m))
+          : [...prev, res.member],
+      );
       setInviteEmail("");
       flash("Membre ajouté au programme.");
+      router.refresh();
     });
   }
 

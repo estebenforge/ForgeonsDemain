@@ -339,6 +339,34 @@ export class SqliteStore implements DataStore {
     return rows[0] ? mapUser(rows[0]) : null;
   }
 
+  async updateUserName(userId: string, name: string): Promise<User | null> {
+    const db = await getReadyClient();
+    await db.execute({
+      sql: "UPDATE users SET name = ? WHERE id = ?",
+      args: [name, userId],
+    });
+    return this.getUser(userId);
+  }
+
+  async deleteUserAccount(userId: string): Promise<{ mode: "deleted" | "anonymized" }> {
+    const db = await getReadyClient();
+    await db.batch(
+      [
+        {
+          sql: "DELETE FROM programs WHERE owner_id = ? AND visibility = 'prive'",
+          args: [userId],
+        },
+        { sql: "DELETE FROM memberships WHERE user_id = ?", args: [userId] },
+        {
+          sql: "UPDATE users SET name = 'Compte supprimé', email = ?, verified = 0, badge = 'anonyme' WHERE id = ?",
+          args: [`deleted-${userId}@anonymized.invalid`, userId],
+        },
+      ],
+      "write",
+    );
+    return { mode: "anonymized" };
+  }
+
   async upsertOAuthUser(input: OAuthUserInput): Promise<User> {
     const existing = await this.getUserByEmail(input.email);
     if (existing) return existing;

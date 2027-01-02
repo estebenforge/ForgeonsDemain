@@ -39,9 +39,9 @@ const KINDS: { key: PropositionKind; label: string }[] = [
 
 function emptyCosting(): IndicativeCosting {
   return {
-    budget: { display: "0 €/an", value: 0 },
+    budget: { display: "Non chiffré" },
     co2: { display: "n/a" },
-    sols: { display: "0", value: 0 },
+    sols: { display: "n/a" },
     biodiversite: { display: "≈" },
     eau: { display: "n/a" },
   };
@@ -84,6 +84,7 @@ export function ProposerForm({
   );
   const [suggestKey, setSuggestKey] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   function selectMeasure(id: string) {
     setMeasureId(id);
@@ -112,6 +113,31 @@ export function ProposerForm({
   );
 
   async function submit() {
+    setError(null);
+    if (kind === "nouvelle-mesure" && !intentionId) {
+      setError("Aucune intention disponible pour accueillir cette mesure.");
+      return;
+    }
+    if (kind === "modifier-mesure" && !measureId) {
+      setError("Aucune mesure disponible à modifier.");
+      return;
+    }
+    if (kind === "nouvelle-intention" && !chapterId) {
+      setError("Aucun chapitre disponible pour accueillir cette intention.");
+      return;
+    }
+    if (kind === "modifier-sens" && (!intentionId || !sens.trim())) {
+      setError("Veuillez sélectionner une intention et rédiger le sens proposé.");
+      return;
+    }
+    if (
+      (kind === "nouvelle-mesure" || kind === "modifier-mesure" || kind === "nouvelle-intention") &&
+      !title.trim()
+    ) {
+      setError("Veuillez saisir un titre pour votre proposition.");
+      return;
+    }
+
     setSubmitting(true);
     let payload: PropositionPayload;
     let targetLabel = "";
@@ -119,39 +145,55 @@ export function ProposerForm({
     let apres: string | undefined;
 
     if (kind === "nouvelle-mesure") {
-      const measure = { ...newMeasure(), title: title || "Nouvelle mesure", body, costing };
+      const measure = { ...newMeasure(), title: title.trim(), body, costing };
       payload = { kind, intentionId, measure, suggestKey };
       targetLabel = intentions.find((i) => i.id === intentionId)?.title ?? "intention";
       apres = measure.title;
     } else if (kind === "modifier-mesure") {
       const orig = measures.find((m) => m.id === measureId);
-      payload = { kind, measureId, patch: { title, body, costing } };
+      payload = { kind, measureId, patch: { title: title.trim(), body, costing } };
       targetLabel = orig?.title ?? "mesure";
       avant = orig?.title;
-      apres = title;
+      apres = title.trim();
     } else if (kind === "nouvelle-intention") {
-      const intention = { ...newIntention(), title: title || "Nouvelle intention", sens };
+      const intention = { ...newIntention(), title: title.trim(), sens };
       payload = { kind, chapterId, intention };
       targetLabel = chapters.find((c) => c.id === chapterId)?.title ?? "chapitre";
       apres = intention.title;
     } else {
-      payload = { kind, intentionId, sens };
+      payload = { kind, intentionId, sens: sens.trim() };
       targetLabel = intentions.find((i) => i.id === intentionId)?.title ?? "intention";
       apres = "« le sens » réécrit";
     }
 
-    await createPropositionAction({
-      programId,
-      slug,
-      kind,
-      targetLabel,
-      avant,
-      apres,
-      sourceThreadId: initial.fromThreadId,
-      payload,
-    });
-    // createPropositionAction redirige vers le détail ; en cas d'échec on réactive.
-    setSubmitting(false);
+    try {
+      await createPropositionAction({
+        programId,
+        slug,
+        kind,
+        targetLabel,
+        avant,
+        apres,
+        sourceThreadId: initial.fromThreadId,
+        payload,
+      });
+    } catch (err) {
+      if (
+        err &&
+        typeof err === "object" &&
+        "digest" in err &&
+        typeof (err as { digest?: unknown }).digest === "string" &&
+        (err as { digest: string }).digest.startsWith("NEXT_REDIRECT")
+      ) {
+        throw err;
+      }
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Impossible d'envoyer la proposition pour le moment.",
+      );
+      setSubmitting(false);
+    }
   }
 
   const showMeasureFields = kind === "nouvelle-mesure" || kind === "modifier-mesure";
@@ -275,9 +317,15 @@ export function ProposerForm({
         )}
       </div>
 
+      {error && (
+        <div className="rounded-lg border border-conteste/40 bg-conteste/10 px-4 py-3 text-xs text-conteste">
+          {error}
+        </div>
+      )}
+
       <div className="flex items-center justify-between">
         <span className="text-xs text-encre-muted">état initial → « Proposée »</span>
-        <button className="btn btn-primary" onClick={submit} disabled={submitting}>
+        <button type="button" className="btn btn-primary" onClick={submit} disabled={submitting}>
           {submitting ? "Envoi…" : "Soumettre la proposition"}
         </button>
       </div>

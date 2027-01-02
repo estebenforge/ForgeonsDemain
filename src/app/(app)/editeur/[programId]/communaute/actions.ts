@@ -108,7 +108,17 @@ export async function inviteMemberAction(input: {
   slug: string;
   email: string;
   role: Role;
-}): Promise<{ ok: true } | { error: string }> {
+}): Promise<
+  | {
+      ok: true;
+      member: {
+        userId: string;
+        role: Role;
+        user: { id: string; name: string; badge: import("@/types").Badge; verified: boolean };
+      };
+    }
+  | { error: string }
+> {
   const myRole = await requireModerator(input.programId);
 
   if (!assignableRoles(myRole).includes(input.role)) {
@@ -120,7 +130,7 @@ export async function inviteMemberAction(input: {
   if (!user) {
     return {
       error:
-        "Aucun compte trouvé pour cette adresse. Créez plutôt un lien d'invitation partageable ci-dessous.",
+        "Aucun compte trouvé pour cette adresse. Créez plutôt un lien d'invitation partageable ci-dessus.",
     };
   }
 
@@ -128,13 +138,25 @@ export async function inviteMemberAction(input: {
     (m) => m.userId === user.id,
   );
   if (existing) {
-    return { error: `${user.name} est déjà membre (${existing.role}).` };
+    return { error: `${user.name} est déjà membre (${existing.role.replaceAll("_", " ")}).` };
   }
 
   const program = await store.getProgramById(input.programId);
   await store.setMemberRole(input.programId, user.id, input.role);
   revalidateCommunaute(program?.slug ?? input.slug, input.programId);
-  return { ok: true };
+  return {
+    ok: true,
+    member: {
+      userId: user.id,
+      role: input.role,
+      user: {
+        id: user.id,
+        name: user.name,
+        badge: user.badge,
+        verified: user.verified,
+      },
+    },
+  };
 }
 
 /** Assigne les référents d'un Bloc (commission thématique). */

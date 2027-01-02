@@ -22,7 +22,8 @@ export default function CguPage() {
             Conditions générales d&apos;utilisation &amp; Charte
           </h1>
           <p className="mt-1 text-encre-muted">
-            Règles d&apos;usage de la plateforme collaborative Forgeons Demain.
+            Règles d&apos;usage de la plateforme collaborative Forgeons Demain · Dernière
+            mise à jour : janvier 2027.
           </p>
         </header>
 
@@ -44,7 +45,9 @@ export default function CguPage() {
             qu&apos;aux membres invités (ou via un lien de prévisualisation temporaire
             sous embargo). Dès lors qu&apos;un programme est publié en visibilité{" "}
             <b>publique</b>, ses révisions publiées deviennent consultables par tous et
-            peuvent être reprises (fork) avec attribution de source.
+            sont partagées par défaut sous licence{" "}
+            <b>Creative Commons Attribution — Partage dans les Mêmes Conditions 4.0 (CC BY-SA 4.0)</b>,
+            autorisant leur reprise (pioche / fork) avec attribution de source.
           </p>
         </section>
 

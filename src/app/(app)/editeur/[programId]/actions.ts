@@ -360,9 +360,14 @@ export async function commitVersionAction(input: {
   increment: number;
   message?: string;
   publish?: boolean;
-}): Promise<{ ok: true; versionId?: string }> {
+  makePublic?: boolean;
+}): Promise<{ ok: true; versionId?: string; madePublic?: boolean }> {
   const parsed = versionCommitSchema.parse(input);
   await requireEditor(parsed.programId);
+  const wantsMakePublic = Boolean(input.publish && input.makePublic);
+  if (wantsMakePublic) {
+    await requireOwner(parsed.programId);
+  }
   const store = getStore();
   const prog = await store.getProgramById(parsed.programId);
   if (!prog) return { ok: true };
@@ -383,9 +388,13 @@ export async function commitVersionAction(input: {
     createdAt: new Date().toISOString(),
   };
   await store.commitVersion(snapshot);
+  if (wantsMakePublic) {
+    await store.publishVersion(prog.id, versionId, true);
+    revalidatePath("/decouvrir");
+  }
   revalidateProgram(prog.slug);
   revalidatePath(`/programme/${prog.slug}/versions`);
-  return { ok: true, versionId };
+  return { ok: true, versionId, madePublic: wantsMakePublic };
 }
 
 export async function publishVersionAction(input: {

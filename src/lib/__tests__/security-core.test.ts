@@ -233,4 +233,19 @@ describe("Anti-IDOR modération & anti double-adoption (DataStore)", () => {
     expect(first).toBe(true);
     expect(second).toBe(false);
   });
+
+  it("permet de modifier son nom d'affichage et d'effacer/anonymiser son compte (RGPD)", async () => {
+    const store = new MemoryStore();
+    const created = await store.upsertEmailUser("rgpd-test@example.fr");
+    expect(created.name).toBe("rgpd-test");
+
+    const renamed = await store.updateUserName(created.id, "Esteben");
+    expect(renamed?.name).toBe("Esteben");
+
+    const res = await store.deleteUserAccount(created.id);
+    expect(["deleted", "anonymized"]).toContain(res.mode);
+    const after = await store.getUser(created.id);
+    expect(after?.name).toBe("Compte supprimé");
+    expect(after?.email).toContain("@anonymized.invalid");
+  });
 });

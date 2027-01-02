@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import type { Visibility } from "@/types";
 import { nextVersion, normalizeVersion } from "@/lib/diff";
 import { commitVersionAction } from "@/app/(app)/editeur/[programId]/actions";
 
@@ -14,21 +15,30 @@ export function VersionCommitPanel({
   programId,
   slug,
   currentVersion,
+  visibility = "public",
+  isOwner = false,
   onClose,
   onCommit,
 }: {
   programId: string;
   slug: string;
   currentVersion: string;
+  visibility?: Visibility;
+  isOwner?: boolean;
   onClose: () => void;
-  onCommit?: (newVersion: string) => void;
+  onCommit?: (
+    newVersion: string,
+    meta?: { versionId?: string; published?: boolean; madePublic?: boolean },
+  ) => void;
 }) {
   const [increment, setIncrement] = useState(0.01);
   const [customInput, setCustomInput] = useState("");
   const [useCustom, setUseCustom] = useState(false);
   const [message, setMessage] = useState("");
   const [publishNow, setPublishNow] = useState(true);
+  const [makePublic, setMakePublic] = useState(false);
   const [committing, startCommit] = useTransition();
+  const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
 
   const normalizedCurrent = normalizeVersion(currentVersion);
@@ -38,18 +48,32 @@ export function VersionCommitPanel({
   const nextVer = nextVersion(normalizedCurrent, effectiveIncrement);
 
   function commit() {
+    setError(null);
     startCommit(async () => {
-      const res = await commitVersionAction({
-        programId,
-        slug,
-        increment: effectiveIncrement,
-        message: message.trim() || undefined,
-        publish: publishNow,
-      });
-      if (res.ok) {
-        setDone(true);
-        onCommit?.(nextVer);
-        setTimeout(onClose, 1500);
+      try {
+        const res = await commitVersionAction({
+          programId,
+          slug,
+          increment: effectiveIncrement,
+          message: message.trim() || undefined,
+          publish: publishNow,
+          makePublic: visibility === "prive" && isOwner && publishNow && makePublic,
+        });
+        if (res.ok) {
+          setDone(true);
+          onCommit?.(nextVer, {
+            versionId: res.versionId,
+            published: publishNow,
+            madePublic: res.madePublic,
+          });
+          setTimeout(onClose, 1500);
+        }
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Impossible de valider cette version pour le moment.",
+        );
       }
     });
   }
@@ -133,16 +157,49 @@ export function VersionCommitPanel({
           type="checkbox"
           className="mt-0.5"
           checked={publishNow}
-          onChange={(e) => setPublishNow(e.target.checked)}
+          onChange={(e) => {
+            setPublishNow(e.target.checked);
+            if (!e.target.checked) setMakePublic(false);
+          }}
         />
         <span>
-          <b className="text-encre">Publier cette version comme référence officielle</b>
+          <b className="text-encre">
+            {visibility === "prive"
+              ? "Définir cette version comme référence figée"
+              : "Publier cette version comme référence officielle"}
+          </b>
           <span className="mt-0.5 block text-encre-muted">
-            Le public verra cette version figée même pendant vos prochaines modifications de
-            brouillon dans l&apos;éditeur.
+            {visibility === "prive"
+              ? "Votre programme est actuellement en mode privé (invisible sur Découvrir). Cette version figée reste réservée à votre équipe tant que vous ne rendez pas le programme public."
+              : "Le public verra cette version figée même pendant vos prochaines modifications de brouillon dans l'éditeur."}
           </span>
         </span>
       </label>
+
+      {visibility === "prive" && isOwner && publishNow && (
+        <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-or-border bg-or-bg/40 p-3 text-xs text-encre-soft">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={makePublic}
+            onChange={(e) => setMakePublic(e.target.checked)}
+          />
+          <span>
+            <b className="text-encre">
+              Rendre le programme public sur Découvrir dès maintenant
+            </b>
+            <span className="mt-0.5 block text-encre-muted">
+              Rend cette version consultable par tous (action quasi-irréversible).
+            </span>
+          </span>
+        </label>
+      )}
+
+      {error && (
+        <p className="rounded border border-conteste/40 bg-conteste/10 px-3 py-2 text-xs text-conteste">
+          {error}
+        </p>
+      )}
 
       <div className="flex items-center justify-between gap-2">
         <a

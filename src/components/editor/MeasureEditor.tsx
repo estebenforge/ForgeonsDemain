@@ -1141,7 +1141,7 @@ export function MeasureEditor({
         <div className="flex items-center gap-3">
           <StarCount n={measure.stars} />
           <DeleteButton
-            label="Supprimer cette mesure"
+            label="cette mesure"
             onDelete={onDelete}
           />
         </div>

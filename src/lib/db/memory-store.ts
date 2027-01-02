@@ -215,6 +215,38 @@ export class MemoryStore implements DataStore {
     return USERS.find((u) => u.email?.toLowerCase() === norm) ?? null;
   }
 
+  async updateUserName(userId: string, name: string): Promise<User | null> {
+    const u = USERS.find((x) => x.id === userId);
+    if (!u) return null;
+    u.name = name;
+    return u;
+  }
+
+  async deleteUserAccount(userId: string): Promise<{ mode: "deleted" | "anonymized" }> {
+    const idx = USERS.findIndex((x) => x.id === userId);
+    if (idx < 0) return { mode: "deleted" };
+    // Supprime les brouillons privés possédés par l'utilisateur
+    for (let i = PROGRAMS.length - 1; i >= 0; i--) {
+      if (PROGRAMS[i].ownerId === userId && PROGRAMS[i].visibility === "prive") {
+        PROGRAMS.splice(i, 1);
+      }
+    }
+    for (let i = MEMBERSHIPS.length - 1; i >= 0; i--) {
+      if (MEMBERSHIPS[i].userId === userId) MEMBERSHIPS.splice(i, 1);
+    }
+    for (let i = API_TOKENS.length - 1; i >= 0; i--) {
+      if (API_TOKENS[i].userId === userId) API_TOKENS.splice(i, 1);
+    }
+    USERS[idx] = {
+      ...USERS[idx],
+      name: "Compte supprimé",
+      email: `deleted-${userId}@anonymized.invalid`,
+      verified: false,
+      badge: "anonyme",
+    };
+    return { mode: "anonymized" };
+  }
+
   async upsertOAuthUser(input: OAuthUserInput): Promise<User> {
     const norm = input.email.trim().toLowerCase();
     const existing = USERS.find((u) => u.email?.toLowerCase() === norm);

@@ -837,6 +837,94 @@ export class PrismaStore implements DataStore {
     return u ? mapUser(u) : null;
   }
 
+  async updateUserName(userId: string, name: string): Promise<User | null> {
+    const prisma = getPrisma();
+    const existing = await prisma.user.findUnique({ where: { id: userId } });
+    if (!existing) return null;
+    const updated = await prisma.user.update({
+      where: { id: userId },
+      data: { name },
+    });
+    return mapUser(updated);
+  }
+
+  async deleteUserAccount(userId: string): Promise<{ mode: "deleted" | "anonymized" }> {
+    const prisma = getPrisma();
+    return prisma.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({ where: { id: userId } });
+      if (!user) return { mode: "deleted" };
+
+      // 1. Supprimer les jetons, comptes OAuth, notifications, étoiles, invitations,
+      //    adhésions, simulations citoyennes et brouillons privés appartenant au compte.
+      if (user.email) {
+        await tx.verificationToken.deleteMany({
+          where: { identifier: { equals: user.email, mode: "insensitive" } },
+        });
+      }
+      await tx.oAuthAccount.deleteMany({ where: { userId } });
+      await tx.apiToken.deleteMany({ where: { userId } });
+      await tx.notification.deleteMany({
+        where: { OR: [{ userId }, { actorId: userId }] },
+      });
+      await tx.star.deleteMany({ where: { userId } });
+      await tx.invitationLink.deleteMany({ where: { createdById: userId } });
+      await tx.blocReferent.deleteMany({ where: { userId } });
+      await tx.programMember.deleteMany({ where: { userId } });
+      await tx.organizationMember.deleteMany({ where: { userId } });
+      await tx.citizenBudgetMember.deleteMany({ where: { userId } });
+      await tx.citizenBudget.deleteMany({ where: { ownerId: userId } });
+      await tx.propositionVote.deleteMany({ where: { userId } });
+      await tx.program.deleteMany({
+        where: { ownerId: userId, visibility: "prive" },
+      });
+
+      // 2. Vérifier s'il reste des contributions publiques référencées en ON DELETE RESTRICT
+      const [
+        publicProgramsCount,
+        versionsCount,
+        threadsCount,
+        commentsCount,
+        propositionsCount,
+        attestationsCount,
+      ] = await Promise.all([
+        tx.program.count({ where: { ownerId: userId } }),
+        tx.programVersion.count({ where: { createdById: userId } }),
+        tx.thread.count({ where: { authorId: userId } }),
+        tx.comment.count({ where: { authorId: userId } }),
+        tx.proposition.count({ where: { authorId: userId } }),
+        tx.attestation.count({ where: { auditorId: userId } }),
+      ]);
+
+      const hasHistoricalRefs =
+        publicProgramsCount +
+          versionsCount +
+          threadsCount +
+          commentsCount +
+          propositionsCount +
+          attestationsCount >
+        0;
+
+      if (!hasHistoricalRefs) {
+        await tx.user.delete({ where: { id: userId } });
+        return { mode: "deleted" };
+      }
+
+      // Anonymisation irréversible conforme RGPD (préserve l'historique public append-only)
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          name: "Compte supprimé",
+          email: `deleted-${userId}@anonymized.invalid`,
+          image: null,
+          emailVerified: null,
+          verified: false,
+          badge: "anonyme",
+        },
+      });
+      return { mode: "anonymized" };
+    });
+  }
+
   async upsertOAuthUser(input: OAuthUserInput): Promise<User> {
     const prisma = getPrisma();
     const normalizedEmail = input.email.trim().toLowerCase();

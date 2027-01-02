@@ -22,7 +22,7 @@ export function AuthStatus() {
       .then((s) => setSession(s))
       .catch(() => setSession(null))
       .finally(() => setLoaded(true));
-  }, []);
+  }, [pathname]);
 
   useEffect(() => {
     function handleOutside(e: MouseEvent) {
@@ -110,6 +110,13 @@ export function AuthStatus() {
                 className="block rounded px-3 py-2 text-xs text-encre hover:bg-creme-100"
               >
                 Mes organisations
+              </Link>
+              <Link
+                href="/parametres/compte"
+                onClick={() => setMenuOpen(false)}
+                className="block rounded px-3 py-2 text-xs text-encre hover:bg-creme-100"
+              >
+                Mon compte &amp; profil
               </Link>
               <Link
                 href="/parametres/api"

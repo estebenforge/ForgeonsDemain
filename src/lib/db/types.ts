@@ -132,6 +132,14 @@ export interface DataStore {
 
   getUser(id: string): Promise<User | null>;
   getUserByEmail(email: string): Promise<User | null>;
+  /** Met à jour le nom d'affichage public d'un utilisateur. */
+  updateUserName(userId: string, name: string): Promise<User | null>;
+  /**
+   * Efface les données personnelles d'un compte (RGPD art. 17) :
+   * supprime comptes OAuth, clés API, notifications, brouillons privés et adhésions ;
+   * supprime la ligne User si aucune contribution publique historique, sinon l'anonymise.
+   */
+  deleteUserAccount(userId: string): Promise<{ mode: "deleted" | "anonymized" }>;
   /** Crée ou relie un utilisateur OAuth vérifié (table oauth_accounts + users). */
   upsertOAuthUser(input: OAuthUserInput): Promise<User>;
   /** Crée ou récupère un utilisateur après vérification d'un lien magique email. */

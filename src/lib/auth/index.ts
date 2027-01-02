@@ -131,7 +131,26 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     },
     async session({ session, token }) {
       if (session.user) {
-        session.user.id = (token.uid as string) ?? "";
+        const uid = (token.uid as string) ?? "";
+        if (uid) {
+          try {
+            const fresh = await getStore().getUser(uid);
+            if (!fresh || fresh.email?.endsWith("@anonymized.invalid")) {
+              session.user.id = "";
+              session.user.name = "";
+              session.user.email = "";
+              session.user.badge = "anonyme";
+              return session;
+            }
+            session.user.id = fresh.id;
+            session.user.name = fresh.name;
+            session.user.badge = fresh.badge;
+            return session;
+          } catch {
+            // Fallback tolérant si la DB est momentanément indisponible
+          }
+        }
+        session.user.id = uid;
         session.user.badge = (token.badge as Badge) ?? "anonyme";
       }
       return session;
