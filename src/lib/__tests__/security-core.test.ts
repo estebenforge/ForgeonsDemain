@@ -11,10 +11,12 @@ import { nextVersion, normalizeVersion } from "@/lib/diff";
 import {
   governanceSchema,
   programPatchSchema,
+  propositionCreateInputSchema,
   safeHttpUrl,
   threadCreateSchema,
   versionCommitSchema,
 } from "@/lib/validation";
+import { MemoryStore } from "@/lib/db/memory-store";
 
 describe("RBAC permissions (anti-escalade / anti-sabotage)", () => {
   it("empêche un modérateur de rétrograder un collaborateur ou un autre modérateur", () => {
@@ -132,5 +134,103 @@ describe("Validation URL et schémas Zod", () => {
         scope: "interne",
       }).success,
     ).toBe(true);
+  });
+
+  it("élimine les champs cachés dans propositionCreateInputSchema et vérifie kind === payload.kind", () => {
+    const mismatch = propositionCreateInputSchema.safeParse({
+      programId: "p-1",
+      slug: "prog",
+      kind: "nouvelle-mesure",
+      payload: {
+        kind: "modifier-sens",
+        intentionId: "i-1",
+        sens: "Nouveau sens",
+      },
+    });
+    expect(mismatch.success).toBe(false);
+
+    const parsed = propositionCreateInputSchema.safeParse({
+      programId: "p-1",
+      slug: "prog",
+      kind: "modifier-mesure",
+      payload: {
+        kind: "modifier-mesure",
+        measureId: "m-1",
+        patch: {
+          title: "Titre légitime",
+          stars: 9999,
+          status: "validee",
+          budgetV2: { status: "chiffre", kind: "recette", amountEur: 1e12 },
+        },
+      },
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success && parsed.data.payload.kind === "modifier-mesure") {
+      expect(parsed.data.payload.patch).toEqual({ title: "Titre légitime" });
+      expect("stars" in parsed.data.payload.patch).toBe(false);
+      expect("budgetV2" in parsed.data.payload.patch).toBe(false);
+      expect("status" in parsed.data.payload.patch).toBe(false);
+    }
+  });
+});
+
+describe("Anti-IDOR modération & anti double-adoption (DataStore)", () => {
+  it("empêche de modérer un commentaire d'un autre fil (anti-IDOR)", async () => {
+    const store = new MemoryStore();
+    const t1 = await store.createThread({
+      programId: "p-france-sociale",
+      authorId: "u-claire",
+      title: "Fil A",
+      body: "Contenu A",
+      scope: "public",
+    });
+    const t2 = await store.createThread({
+      programId: "p-transition",
+      authorId: "u-claire",
+      title: "Fil B",
+      body: "Contenu B",
+      scope: "public",
+    });
+    const commentInT2 = await store.createComment({
+      threadId: t2.id,
+      authorId: "u-claire",
+      body: "Commentaire protégé dans B",
+    });
+
+    // Tentative de modération du commentaire de t2 en passant t1.id → doit être ignorée
+    await store.moderateComment(t1.id, commentInT2.id, true);
+    const afterCross = await store.listComments(t2.id);
+    expect(afterCross.find((c) => c.id === commentInT2.id)?.isModerated).toBe(false);
+
+    // Modération légitime avec t2.id → fonctionne
+    await store.moderateComment(t2.id, commentInT2.id, true);
+    const afterLegit = await store.listComments(t2.id);
+    expect(afterLegit.find((c) => c.id === commentInT2.id)?.isModerated).toBe(true);
+  });
+
+  it("n'autorise la transition d'adoption qu'une seule fois (anti double-adoption)", async () => {
+    const store = new MemoryStore();
+    const prop = await store.createProposition({
+      id: "prop-race-test",
+      programId: "p-france-sociale",
+      kind: "modifier-sens",
+      targetLabel: "Test race",
+      authorId: "u-claire",
+      state: "proposee",
+      createdLabel: "à l'instant",
+    });
+
+    const first = await store.tryTransitionPropositionState(
+      prop.id,
+      ["proposee", "en-revue", "en-vote"],
+      "acceptee",
+    );
+    const second = await store.tryTransitionPropositionState(
+      prop.id,
+      ["proposee", "en-revue", "en-vote"],
+      "acceptee",
+    );
+    expect(first).toBe(true);
+    expect(second).toBe(false);
   });
 });

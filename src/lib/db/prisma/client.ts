@@ -24,6 +24,10 @@ export function getPrisma(): PrismaClient {
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 5_000,
     });
+    // Empêche un crash uncaughtException si PostgreSQL redémarre ou coupe une connexion idle.
+    pool.on("error", (err) => {
+      console.error("[pg-pool] Erreur inattendue sur un client PostgreSQL inactif:", err);
+    });
     const adapter = new PrismaPg(pool);
     globalForPrisma.pgPool = pool;
     globalForPrisma.prisma = new PrismaClient({ adapter });

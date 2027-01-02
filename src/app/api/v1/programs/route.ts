@@ -3,6 +3,7 @@ import { apiError, apiJson, parseJsonBody, requireApiUser } from "@/lib/api/auth
 import { getStore } from "@/lib/db";
 import { newProgram } from "@/lib/factories";
 import { flattenMeasures } from "@/lib/derived";
+import { ANTI_SPAM_QUOTAS, checkRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -57,6 +58,18 @@ export async function POST(request: Request) {
   const authRes = await requireApiUser(request);
   if ("response" in authRes) return authRes.response;
   const { user } = authRes;
+
+  const rl = checkRateLimit(
+    `prog-create:${user.id}`,
+    ANTI_SPAM_QUOTAS.programCreate.max,
+    ANTI_SPAM_QUOTAS.programCreate.windowMs,
+  );
+  if (!rl.allowed) {
+    return apiError(
+      `Limite atteinte (${ANTI_SPAM_QUOTAS.programCreate.max} créations de programme/heure). Réessayez dans ${Math.ceil(rl.retryAfterSeconds / 60)} min.`,
+      429,
+    );
+  }
 
   const parsed = await parseJsonBody(request, createProgramSchema);
   if (!parsed.ok) return parsed.response;

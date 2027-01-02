@@ -9,6 +9,7 @@ import {
 import { getStore } from "@/lib/db";
 import { newIntention, newMeasure } from "@/lib/factories";
 import { computePropositionDiff } from "@/lib/proposition-diff";
+import { ANTI_SPAM_QUOTAS, checkRateLimit } from "@/lib/rate-limit";
 import type { PropositionPayload } from "@/types";
 
 export const dynamic = "force-dynamic";
@@ -71,11 +72,27 @@ export async function POST(
   if ("response" in access) return access.response;
 
   const { program, role } = access;
+  const isMember = role !== null || program.ownerId === authRes.user.id;
   const policy = program.governance?.propositionsPolicy ?? "membres_uniquement";
-  if (policy === "membres_uniquement" && !role && program.ownerId !== authRes.user.id) {
+  if (policy === "membres_uniquement" && !isMember) {
     return apiError(
       "Seuls les membres de ce programme peuvent soumettre une proposition.",
       403,
+    );
+  }
+
+  const quota = isMember
+    ? ANTI_SPAM_QUOTAS.propositionMember
+    : ANTI_SPAM_QUOTAS.propositionPublic;
+  const rl = checkRateLimit(
+    `prop:${program.id}:${authRes.user.id}`,
+    quota.max,
+    quota.windowMs,
+  );
+  if (!rl.allowed) {
+    return apiError(
+      `Limite anti-spam atteinte (${quota.max} propositions/heure). Réessayez dans ${Math.ceil(rl.retryAfterSeconds / 60)} min.`,
+      429,
     );
   }
 

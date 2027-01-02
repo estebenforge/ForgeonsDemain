@@ -648,10 +648,20 @@ function MeasureRowV2({
       if (nextMode === "non_chiffre" || nextMode === "sans_impact_budgetaire") {
         return { ...prev, budget: { status: nextMode } };
       }
-      // "chiffre"
+      // "chiffre" — on ne recopie pas minEur/maxEur officiels car la simulation
+      // citoyenne saisit une estimation ponctuelle (sinon Zod rejette hors fourchette).
       const base =
         official.budget.status === "chiffre"
-          ? official.budget
+          ? {
+              status: "chiffre" as const,
+              kind: official.budget.kind,
+              amountEur: official.budget.amountEur,
+              displayUnit: official.budget.displayUnit,
+              horizon: official.budget.horizon,
+              ...(official.budget.horizon === "ponctuel" && official.budget.yearOffset
+                ? { yearOffset: official.budget.yearOffset }
+                : {}),
+            }
           : {
               status: "chiffre" as const,
               kind: "depense" as BudgetKind,
@@ -668,7 +678,10 @@ function MeasureRowV2({
   ) {
     onUpdate((prev) => {
       if (!prev.budget || prev.budget.status !== "chiffre") return prev;
-      return { ...prev, budget: { ...prev.budget, ...patch } };
+      const { minEur: _min, maxEur: _max, ...clean } = prev.budget;
+      void _min;
+      void _max;
+      return { ...prev, budget: { ...clean, ...patch } };
     });
   }
 

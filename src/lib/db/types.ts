@@ -159,6 +159,13 @@ export interface DataStore {
     state: PropositionState,
     meta?: { decidedById?: string; refusalReason?: string; voteClosesAt?: string | null },
   ): Promise<void>;
+  /** Transition atomique d'état (retourne false si déjà dans un autre état, anti double-adoption). */
+  tryTransitionPropositionState(
+    id: string,
+    allowedFrom: PropositionState[],
+    to: PropositionState,
+    meta?: { decidedById?: string; refusalReason?: string; voteClosesAt?: string | null },
+  ): Promise<boolean>;
 
   /** Enregistre ou remplace le vote d'un utilisateur sur une proposition. */
   castVote(propositionId: string, userId: string, vote: VoteValue): Promise<void>;
@@ -359,7 +366,11 @@ export interface DataStore {
     parentId?: string | null;
     body: string;
   }): Promise<ThreadComment>;
-  moderateComment(commentId: string, isModerated: boolean): Promise<void>;
+  moderateComment(
+    threadId: string,
+    commentId: string,
+    isModerated: boolean,
+  ): Promise<void>;
 
   // ── Notifications in-app ──────────────────────────────────────────────────
   createNotification(input: {

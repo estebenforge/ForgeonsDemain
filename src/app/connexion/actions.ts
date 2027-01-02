@@ -11,16 +11,33 @@ import {
   issueAndSendMagicLink,
   normalizeEmail,
 } from "@/lib/auth/magic-link";
+import { ANTI_SPAM_QUOTAS, checkRateLimit } from "@/lib/rate-limit";
 
 const emailSchema = z.string().trim().email("Adresse email invalide.").max(254);
+
+async function resolveClientIp(): Promise<string | null> {
+  const h = await headers();
+  const xff = h.get("x-forwarded-for");
+  if (xff) {
+    const first = xff.split(",")[0]?.trim();
+    if (first) return first.slice(0, 64);
+  }
+  const realIp = h.get("x-real-ip")?.trim();
+  return realIp ? realIp.slice(0, 64) : null;
+}
 
 async function resolveAppBaseUrl(): Promise<string> {
   const configured = (process.env.APP_URL || process.env.AUTH_URL || "").trim();
   if (configured && /^https?:\/\//i.test(configured)) {
     return configured.replace(/\/+$/, "");
   }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "APP_URL ou AUTH_URL doit être défini en production pour générer les liens magiques.",
+    );
+  }
   const h = await headers();
-  const proto = h.get("x-forwarded-proto") || "https";
+  const proto = h.get("x-forwarded-proto") || "http";
   const host = h.get("x-forwarded-host") || h.get("host");
   if (host) {
     return `${proto}://${host}`;
@@ -63,7 +80,43 @@ export async function requestMagicLinkAction(formData: FormData) {
   }
 
   const email = normalizeEmail(parsed.data);
-  const baseUrl = await resolveAppBaseUrl();
+
+  // Double rate-limit (email + IP) pour bloquer le mail bombing et protéger le quota MailerSend
+  const ip = await resolveClientIp();
+  if (ip) {
+    const ipRl = checkRateLimit(
+      `magic:ip:${ip}`,
+      ANTI_SPAM_QUOTAS.magicLinkIp.max,
+      ANTI_SPAM_QUOTAS.magicLinkIp.windowMs,
+    );
+    if (!ipRl.allowed) {
+      redirect(`/connexion?error=rate_limited&next=${encodeURIComponent(safeNext)}`);
+    }
+  }
+  const cooldownRl = checkRateLimit(
+    `magic:cooldown:${email}`,
+    ANTI_SPAM_QUOTAS.magicLinkEmailCooldown.max,
+    ANTI_SPAM_QUOTAS.magicLinkEmailCooldown.windowMs,
+  );
+  if (!cooldownRl.allowed) {
+    redirect(`/connexion?error=rate_limited&next=${encodeURIComponent(safeNext)}`);
+  }
+  const emailRl = checkRateLimit(
+    `magic:email:${email}`,
+    ANTI_SPAM_QUOTAS.magicLinkEmail.max,
+    ANTI_SPAM_QUOTAS.magicLinkEmail.windowMs,
+  );
+  if (!emailRl.allowed) {
+    redirect(`/connexion?error=rate_limited&next=${encodeURIComponent(safeNext)}`);
+  }
+
+  let baseUrl: string;
+  try {
+    baseUrl = await resolveAppBaseUrl();
+  } catch (err) {
+    console.error("[auth] Magic link base URL misconfigured:", err);
+    redirect(`/connexion?error=mail_failed&next=${encodeURIComponent(safeNext)}`);
+  }
 
   try {
     await issueAndSendMagicLink({ email, baseUrl, next: safeNext });

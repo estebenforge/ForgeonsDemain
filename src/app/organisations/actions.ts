@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { getStore } from "@/lib/db";
 import { requireAuth } from "@/lib/auth/guards";
 import { newProgram } from "@/lib/factories";
+import { ANTI_SPAM_QUOTAS, checkRateLimit } from "@/lib/rate-limit";
 import { organizationCreateSchema } from "@/lib/validation";
 
 function slugify(name: string): string {
@@ -20,6 +21,16 @@ function slugify(name: string): string {
 
 export async function createOrganizationAction(formData: FormData) {
   const userId = await requireAuth();
+  const rl = checkRateLimit(
+    `org-create:${userId}`,
+    ANTI_SPAM_QUOTAS.organizationCreate.max,
+    ANTI_SPAM_QUOTAS.organizationCreate.windowMs,
+  );
+  if (!rl.allowed) {
+    throw new Error(
+      `Limite atteinte (${ANTI_SPAM_QUOTAS.organizationCreate.max} organisations/heure). Réessayez dans ${Math.ceil(rl.retryAfterSeconds / 60)} min.`,
+    );
+  }
   const rawWebsite = String(formData.get("websiteUrl") ?? "").trim();
   const parsed = organizationCreateSchema.safeParse({
     name: String(formData.get("name") ?? ""),
@@ -48,6 +59,16 @@ export async function createOrganizationAction(formData: FormData) {
 
 export async function createOrgProgramAction(formData: FormData) {
   const userId = await requireAuth();
+  const rl = checkRateLimit(
+    `prog-create:${userId}`,
+    ANTI_SPAM_QUOTAS.programCreate.max,
+    ANTI_SPAM_QUOTAS.programCreate.windowMs,
+  );
+  if (!rl.allowed) {
+    throw new Error(
+      `Limite atteinte (${ANTI_SPAM_QUOTAS.programCreate.max} créations de programme/heure). Réessayez dans ${Math.ceil(rl.retryAfterSeconds / 60)} min.`,
+    );
+  }
   const organizationId = String(formData.get("organizationId") ?? "");
   const title = String(formData.get("title") ?? "").trim();
   const store = getStore();

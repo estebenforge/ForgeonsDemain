@@ -488,6 +488,21 @@ export class SqliteStore implements DataStore {
     });
   }
 
+  async tryTransitionPropositionState(
+    id: string,
+    allowedFrom: PropositionState[],
+    to: PropositionState,
+  ): Promise<boolean> {
+    if (allowedFrom.length === 0) return false;
+    const db = await getReadyClient();
+    const placeholders = allowedFrom.map(() => "?").join(", ");
+    const res = await db.execute({
+      sql: `UPDATE propositions SET state = ? WHERE id = ? AND state IN (${placeholders})`,
+      args: [to, id, ...allowedFrom],
+    });
+    return (res.rowsAffected ?? 0) > 0;
+  }
+
   async castVote(propositionId: string, userId: string, vote: VoteValue): Promise<void> {
     const db = await getReadyClient();
     await db.execute({

@@ -316,6 +316,17 @@ export class MemoryStore implements DataStore {
     if (p) p.state = state;
   }
 
+  async tryTransitionPropositionState(
+    id: string,
+    allowedFrom: PropositionState[],
+    to: PropositionState,
+  ): Promise<boolean> {
+    const p = PROPOSITIONS.find((x) => x.id === id);
+    if (!p || !allowedFrom.includes(p.state)) return false;
+    p.state = to;
+    return true;
+  }
+
   async castVote(propositionId: string, userId: string, vote: VoteValue): Promise<void> {
     const existing = PROPOSITION_VOTES.find(
       (v) => v.propositionId === propositionId && v.userId === userId,
@@ -898,8 +909,12 @@ export class MemoryStore implements DataStore {
     return c;
   }
 
-  async moderateComment(commentId: string, isModerated: boolean): Promise<void> {
-    const c = COMMENTS.find((x) => x.id === commentId);
+  async moderateComment(
+    threadId: string,
+    commentId: string,
+    isModerated: boolean,
+  ): Promise<void> {
+    const c = COMMENTS.find((x) => x.id === commentId && x.threadId === threadId);
     if (c) c.isModerated = isModerated;
   }
 

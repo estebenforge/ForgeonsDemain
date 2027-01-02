@@ -30,12 +30,39 @@ describe("Calcul de diff serveur des propositions (anti-spoofing)", () => {
     expect(diff.apres).toBe("Nouveau sens politique clarifié.");
   });
 
-  it("lève une erreur si la mesure cible n'appartient pas au programme", () => {
+  it("lève une erreur si la cible n'appartient pas au programme", () => {
     expect(() =>
       computePropositionDiff(program, {
         kind: "modifier-mesure",
         measureId: "inexistant-id",
         patch: { title: "Piratage" },
+      }),
+    ).toThrow();
+    expect(() =>
+      computePropositionDiff(program, {
+        kind: "nouvelle-mesure",
+        intentionId: "inexistant-intention",
+        suggestKey: false,
+        measure: {
+          id: "m-tmp",
+          title: "Mesure orpheline",
+          body: "",
+          stars: 0,
+          costing: firstMeasure.costing,
+        },
+      }),
+    ).toThrow();
+    expect(() =>
+      computePropositionDiff(program, {
+        kind: "nouvelle-intention",
+        chapterId: "inexistant-chapter",
+        intention: {
+          id: "i-tmp",
+          title: "Intention orpheline",
+          sens: "",
+          keyMeasureId: null,
+          measures: [],
+        },
       }),
     ).toThrow();
   });

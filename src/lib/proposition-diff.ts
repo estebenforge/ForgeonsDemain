@@ -19,8 +19,10 @@ export function computePropositionDiff(
   switch (payload.kind) {
     case "nouvelle-mesure": {
       const parent = findNode(program.blocs, payload.intentionId);
-      const parentTitle =
-        parent && parent.kind === "intention" ? parent.node.title : "Intention";
+      if (!parent || parent.kind !== "intention") {
+        throw new Error("Intention cible introuvable dans ce programme.");
+      }
+      const parentTitle = parent.node.title;
       const star = payload.suggestKey ? " ★ (mesure clé suggérée)" : "";
       return {
         targetLabel: `Nouvelle mesure dans « ${parentTitle} » : ${payload.measure.title}`,
@@ -46,13 +48,20 @@ export function computePropositionDiff(
         apresLines.push(`Contenu : ${payload.patch.body || "(vide)"}`);
       }
       if (payload.patch.costing) {
-        if (payload.patch.costing.budget?.display !== m.costing.budget.display) {
-          avantLines.push(`Budget : ${m.costing.budget.display}`);
-          apresLines.push(`Budget : ${payload.patch.costing.budget.display}`);
-        }
-        if (payload.patch.costing.co2?.display !== m.costing.co2.display) {
-          avantLines.push(`CO₂ : ${m.costing.co2.display}`);
-          apresLines.push(`CO₂ : ${payload.patch.costing.co2.display}`);
+        const fields: Array<[keyof typeof m.costing, string]> = [
+          ["budget", "Budget"],
+          ["co2", "CO₂"],
+          ["sols", "Sols"],
+          ["biodiversite", "Biodiversité"],
+          ["eau", "Eau"],
+        ];
+        for (const [key, label] of fields) {
+          const nextDisplay = payload.patch.costing[key]?.display;
+          const prevDisplay = m.costing[key]?.display;
+          if (nextDisplay !== undefined && nextDisplay !== prevDisplay) {
+            avantLines.push(`${label} : ${prevDisplay}`);
+            apresLines.push(`${label} : ${nextDisplay}`);
+          }
         }
       }
       if (avantLines.length === 0) {
@@ -70,8 +79,10 @@ export function computePropositionDiff(
 
     case "nouvelle-intention": {
       const parent = findNode(program.blocs, payload.chapterId);
-      const chapterTitle =
-        parent && parent.kind === "chapter" ? parent.node.title : "Chapitre";
+      if (!parent || parent.kind !== "chapter") {
+        throw new Error("Chapitre cible introuvable dans ce programme.");
+      }
+      const chapterTitle = parent.node.title;
       return {
         targetLabel: `Nouvelle intention dans « ${chapterTitle} » : ${payload.intention.title}`,
         avant: undefined,

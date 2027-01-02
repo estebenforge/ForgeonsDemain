@@ -22,6 +22,10 @@ export function getStore(): DataStore {
       url.startsWith("postgresql://")
     ) {
       store = new PrismaStore();
+    } else if (process.env.NODE_ENV === "production") {
+      throw new Error(
+        "Configuration base de données invalide en production : DATABASE_URL PostgreSQL requis (fallback SQLite désactivé en prod).",
+      );
     } else {
       store = new SqliteStore();
     }

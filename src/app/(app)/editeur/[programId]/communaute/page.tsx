@@ -25,6 +25,9 @@ export default async function CommunautePage({
   if (!program) notFound();
 
   const myRole = await roleFor(programId);
+  if (program.visibility === "prive" && !myRole) {
+    notFound();
+  }
   if (
     myRole !== "proprietaire" &&
     myRole !== "collaborateur" &&
@@ -40,11 +43,17 @@ export default async function CommunautePage({
   ]);
 
   const memberRows: MemberRow[] = await Promise.all(
-    memberships.map(async (m) => ({
-      userId: m.userId,
-      role: m.role,
-      user: await store.getUser(m.userId),
-    })),
+    memberships.map(async (m) => {
+      const u = await store.getUser(m.userId);
+      if (!u) return { userId: m.userId, role: m.role, user: null };
+      const { email: _redacted, ...safeUser } = u;
+      void _redacted;
+      return {
+        userId: m.userId,
+        role: m.role,
+        user: safeUser,
+      };
+    }),
   );
 
   memberRows.sort((a, b) => {

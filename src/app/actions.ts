@@ -8,6 +8,7 @@ import { newProgram } from "@/lib/factories";
 import { findNode } from "@/lib/db/tree-ops";
 import { cloneBloc, cloneChapter, cloneIntention, cloneMeasure } from "@/lib/fork";
 import type { ForkSource } from "@/lib/fork";
+import { ANTI_SPAM_QUOTAS, checkRateLimit } from "@/lib/rate-limit";
 
 // Crée un nouveau programme dont l'utilisateur connecté devient propriétaire,
 // puis ouvre l'éditeur. Un compte non certifié peut créer et éditer SON
@@ -15,6 +16,17 @@ import type { ForkSource } from "@/lib/fork";
 export async function createProgramAction() {
   const uid = await currentUserId();
   if (!uid) redirect("/connexion?next=/decouvrir");
+
+  const rl = checkRateLimit(
+    `prog-create:${uid}`,
+    ANTI_SPAM_QUOTAS.programCreate.max,
+    ANTI_SPAM_QUOTAS.programCreate.windowMs,
+  );
+  if (!rl.allowed) {
+    throw new Error(
+      `Limite atteinte (${ANTI_SPAM_QUOTAS.programCreate.max} créations de programme/heure). Réessayez dans ${Math.ceil(rl.retryAfterSeconds / 60)} min.`,
+    );
+  }
 
   const program = newProgram();
   await getStore().createProgram(program, uid);
@@ -144,6 +156,18 @@ export async function forkProgramAction(input: {
 }): Promise<{ ok: false; error: string } | never> {
   const uid = await currentUserId();
   if (!uid) redirect(`/connexion?next=/programme/${encodeURIComponent(input.sourceSlug)}`);
+
+  const rl = checkRateLimit(
+    `prog-fork:${uid}`,
+    ANTI_SPAM_QUOTAS.programFork.max,
+    ANTI_SPAM_QUOTAS.programFork.windowMs,
+  );
+  if (!rl.allowed) {
+    return {
+      ok: false,
+      error: `Limite atteinte (${ANTI_SPAM_QUOTAS.programFork.max} forks/heure). Réessayez dans ${Math.ceil(rl.retryAfterSeconds / 60)} min.`,
+    };
+  }
 
   const store = getStore();
   const source = await store.getProgramBySlug(input.sourceSlug);

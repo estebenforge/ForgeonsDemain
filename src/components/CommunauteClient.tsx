@@ -21,7 +21,7 @@ import {
 export interface MemberRow {
   userId: string;
   role: Role;
-  user: User | null;
+  user: Omit<User, "email"> | null;
 }
 
 const ROLE_DESCRIPTIONS: Record<Role, string> = {

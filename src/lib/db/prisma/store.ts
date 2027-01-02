@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import type {
   AttestationAspect,
   AttestationRecord,
@@ -1087,6 +1087,38 @@ export class PrismaStore implements DataStore {
     });
   }
 
+  async tryTransitionPropositionState(
+    id: string,
+    allowedFrom: DomainPropState[],
+    to: DomainPropState,
+    meta?: { decidedById?: string; refusalReason?: string; voteClosesAt?: string | null },
+  ): Promise<boolean> {
+    if (allowedFrom.length === 0) return false;
+    const prisma = getPrisma();
+    const res = await prisma.proposition.updateMany({
+      where: {
+        id,
+        state: { in: allowedFrom.map(toDbPropState) },
+      },
+      data: {
+        state: toDbPropState(to),
+        ...(to === "acceptee" || to === "refusee"
+          ? {
+              decidedAt: new Date(),
+              ...(meta?.decidedById ? { decidedById: meta.decidedById } : {}),
+            }
+          : {}),
+        ...(meta?.refusalReason !== undefined
+          ? { refusalReason: meta.refusalReason }
+          : {}),
+        ...(meta?.voteClosesAt !== undefined
+          ? { voteClosesAt: meta.voteClosesAt ? new Date(meta.voteClosesAt) : null }
+          : {}),
+      },
+    });
+    return res.count > 0;
+  }
+
   async castVote(
     propositionId: string,
     userId: string,
@@ -1212,7 +1244,7 @@ export class PrismaStore implements DataStore {
             ? {
                 smartObjective:
                   patch.smart === null
-                    ? (null as unknown as Prisma.InputJsonValue)
+                    ? Prisma.DbNull
                     : toJsonInput(patch.smart),
               }
             : {}),
@@ -1525,8 +1557,212 @@ export class PrismaStore implements DataStore {
   async replaceBlocs(programId: string, blocs: Bloc[]): Promise<void> {
     const prisma = getPrisma();
     await prisma.$transaction(async (tx) => {
-      await tx.bloc.deleteMany({ where: { programId } });
-      await insertBlocsTreeTx(tx, programId, blocs);
+      // Diff / upsert par ID : ne supprime JAMAIS les nœuds conservés, afin de
+      // préserver les FK `ON DELETE CASCADE` (bloc_referents, premiers_jours_entries,
+      // citizen_measure_overrides, etc.) lors d'un réordonnancement ou d'une adoption.
+      const [existingBlocs, existingChapters, existingIntentions, existingMeasures] =
+        await Promise.all([
+          tx.bloc.findMany({ where: { programId }, select: { id: true } }),
+          tx.chapter.findMany({ where: { bloc: { programId } }, select: { id: true } }),
+          tx.intention.findMany({
+            where: { chapter: { bloc: { programId } } },
+            select: { id: true },
+          }),
+          tx.measure.findMany({
+            where: { intention: { chapter: { bloc: { programId } } } },
+            select: { id: true, legacyCosting: true },
+          }),
+        ]);
+
+      const existingBlocIds = new Set(existingBlocs.map((b) => b.id));
+      const existingChapterIds = new Set(existingChapters.map((c) => c.id));
+      const existingIntentionIds = new Set(existingIntentions.map((i) => i.id));
+      const existingMeasureLegacy = new Map(
+        existingMeasures.map((m) => [m.id, m.legacyCosting]),
+      );
+
+      const nextBlocIds = new Set<string>();
+      const nextChapterIds = new Set<string>();
+      const nextIntentionIds = new Set<string>();
+      const nextMeasureIds = new Set<string>();
+
+      // Libère temporairement keyMeasureId sur les intentions existantes pour éviter
+      // toute collision sur la contrainte @unique(key_measure_id) si une mesure clé change d'intention.
+      if (existingIntentionIds.size > 0) {
+        await tx.intention.updateMany({
+          where: { chapter: { bloc: { programId } } },
+          data: { keyMeasureId: null },
+        });
+      }
+
+      // Pass 1 : upsert top-down (Blocs → Chapitres → Intentions → Mesures)
+      for (let bIdx = 0; bIdx < blocs.length; bIdx++) {
+        const b = blocs[bIdx];
+        nextBlocIds.add(b.id);
+        const blocData = {
+          programId,
+          title: b.title,
+          intro: b.intro ?? null,
+          order: bIdx,
+          reuses: b.reuses ?? 0,
+          sources: toJsonInput(b.sources ?? []),
+          copiedFromSnapshot: b.copiedFrom ? toJsonInput(b.copiedFrom) : Prisma.DbNull,
+        };
+        if (existingBlocIds.has(b.id)) {
+          await tx.bloc.update({
+            where: { id: b.id },
+            data: { ...blocData, revision: { increment: 1 } },
+          });
+        } else {
+          await tx.bloc.create({ data: { id: b.id, ...blocData } });
+        }
+
+        for (let cIdx = 0; cIdx < b.chapters.length; cIdx++) {
+          const c = b.chapters[cIdx];
+          nextChapterIds.add(c.id);
+          const chapterData = {
+            blocId: b.id,
+            title: c.title,
+            intro: c.intro ?? null,
+            order: cIdx,
+            reuses: c.reuses ?? 0,
+            sources: toJsonInput(c.sources ?? []),
+            copiedFromSnapshot: c.copiedFrom ? toJsonInput(c.copiedFrom) : Prisma.DbNull,
+          };
+          if (existingChapterIds.has(c.id)) {
+            await tx.chapter.update({
+              where: { id: c.id },
+              data: { ...chapterData, revision: { increment: 1 } },
+            });
+          } else {
+            await tx.chapter.create({ data: { id: c.id, ...chapterData } });
+          }
+
+          for (let iIdx = 0; iIdx < c.intentions.length; iIdx++) {
+            const i = c.intentions[iIdx];
+            nextIntentionIds.add(i.id);
+            const intentionData = {
+              chapterId: c.id,
+              title: i.title,
+              sens: i.sens,
+              keyMeasureId: null,
+              order: iIdx,
+              reuses: i.reuses ?? 0,
+              sources: toJsonInput(i.sources ?? []),
+              copiedFromSnapshot: i.copiedFrom ? toJsonInput(i.copiedFrom) : Prisma.DbNull,
+            };
+            if (existingIntentionIds.has(i.id)) {
+              await tx.intention.update({
+                where: { id: i.id },
+                data: { ...intentionData, revision: { increment: 1 } },
+              });
+            } else {
+              await tx.intention.create({ data: { id: i.id, ...intentionData } });
+            }
+
+            for (let mIdx = 0; mIdx < i.measures.length; mIdx++) {
+              const m = i.measures[mIdx];
+              nextMeasureIds.add(m.id);
+              const prevLegacy = existingMeasureLegacy.get(m.id);
+              const mergedLegacy =
+                mergeLegacyWithMacroV3(
+                  prevLegacy ?? m.costing ?? DEFAULT_COSTING,
+                  m.costing ?? DEFAULT_COSTING,
+                  m.budgetV2,
+                ) ?? (m.costing ?? DEFAULT_COSTING);
+              const measureData = {
+                intentionId: i.id,
+                title: m.title,
+                body: m.body,
+                order: mIdx,
+                status: m.status ?? "idee",
+                starsCount: m.stars ?? 0,
+                reuses: m.reuses ?? 0,
+                legacyCosting: toJsonInput(mergedLegacy),
+                ...(m.budgetV2 ? toDbBudgetColumns(m.budgetV2) : {}),
+                ...(m.ecologieV2?.physical
+                  ? toDbPhysicalColumns(m.ecologieV2.physical)
+                  : {}),
+                smartObjective: m.smart ? toJsonInput(m.smart) : Prisma.DbNull,
+                copiedFromSnapshot: m.copiedFrom
+                  ? toJsonInput(m.copiedFrom)
+                  : Prisma.DbNull,
+                sources: toJsonInput(m.sources ?? []),
+              };
+              if (existingMeasureLegacy.has(m.id)) {
+                await tx.measure.update({
+                  where: { id: m.id },
+                  data: { ...measureData, revision: { increment: 1 } },
+                });
+              } else {
+                await tx.measure.create({ data: { id: m.id, ...measureData } });
+              }
+
+              if (m.ecologieV2 !== undefined) {
+                await tx.measureEcoAssessment.deleteMany({ where: { measureId: m.id } });
+                const ecoRows = BUDGET_VERT_AXES.map((axis) => {
+                  const q = m.ecologieV2?.axes[axis];
+                  if (!q || (q.state === "neutre" && !q.justification && !q.sourceUrl)) {
+                    return null;
+                  }
+                  return {
+                    measureId: m.id,
+                    axis,
+                    state: q.state,
+                    justification: q.justification ?? null,
+                    sourceUrl: q.sourceUrl ?? null,
+                    methodologyVersion: "v2",
+                  };
+                }).filter((r): r is NonNullable<typeof r> => r !== null);
+                if (ecoRows.length > 0) {
+                  await tx.measureEcoAssessment.createMany({ data: ecoRows });
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Pass 2 : restaurer keyMeasureId sur chaque intention
+      for (const b of blocs) {
+        for (const c of b.chapters) {
+          for (const i of c.intentions) {
+            if (i.keyMeasureId && i.measures.some((m) => m.id === i.keyMeasureId)) {
+              await tx.intention.update({
+                where: { id: i.id },
+                data: { keyMeasureId: i.keyMeasureId },
+              });
+            }
+          }
+        }
+      }
+
+      // Pass 3 : supprimer uniquement les nœuds réellement retirés (bottom-up)
+      const removedMeasureIds = existingMeasures
+        .map((m) => m.id)
+        .filter((id) => !nextMeasureIds.has(id));
+      if (removedMeasureIds.length > 0) {
+        await tx.measure.deleteMany({ where: { id: { in: removedMeasureIds } } });
+      }
+      const removedIntentionIds = existingIntentions
+        .map((i) => i.id)
+        .filter((id) => !nextIntentionIds.has(id));
+      if (removedIntentionIds.length > 0) {
+        await tx.intention.deleteMany({ where: { id: { in: removedIntentionIds } } });
+      }
+      const removedChapterIds = existingChapters
+        .map((c) => c.id)
+        .filter((id) => !nextChapterIds.has(id));
+      if (removedChapterIds.length > 0) {
+        await tx.chapter.deleteMany({ where: { id: { in: removedChapterIds } } });
+      }
+      const removedBlocIds = existingBlocs
+        .map((b) => b.id)
+        .filter((id) => !nextBlocIds.has(id));
+      if (removedBlocIds.length > 0) {
+        await tx.bloc.deleteMany({ where: { id: { in: removedBlocIds } } });
+      }
+
       await tx.program.update({
         where: { id: programId },
         data: { revision: { increment: 1 } },
@@ -1908,7 +2144,7 @@ export class PrismaStore implements DataStore {
             ? {
                 macroBudget:
                   patch.macro === null
-                    ? (null as unknown as Prisma.InputJsonValue)
+                    ? Prisma.DbNull
                     : toJsonInput(patch.macro),
               }
             : {}),
@@ -1931,7 +2167,7 @@ export class PrismaStore implements DataStore {
               data: {
                 citizenBudgetId: id,
                 measureId,
-                ...(ov.v2?.budget ? toDbBudgetColumns(ov.v2.budget) : {}),
+                ...(ov.v2?.budget ? toDbCitizenBudgetColumns(ov.v2.budget) : {}),
                 ecoClimatAttenuation: ov.v2?.axes?.climat_attenuation?.state ?? null,
                 ecoClimatAdaptation: ov.v2?.axes?.climat_adaptation?.state ?? null,
                 ecoEau: ov.v2?.axes?.eau?.state ?? null,
@@ -2557,10 +2793,14 @@ export class PrismaStore implements DataStore {
     };
   }
 
-  async moderateComment(commentId: string, isModerated: boolean): Promise<void> {
+  async moderateComment(
+    threadId: string,
+    commentId: string,
+    isModerated: boolean,
+  ): Promise<void> {
     const prisma = getPrisma();
-    await prisma.comment.update({
-      where: { id: commentId },
+    await prisma.comment.updateMany({
+      where: { id: commentId, threadId },
       data: { isModerated },
     });
   }
@@ -3187,6 +3427,28 @@ function toDbBudgetColumns(b: MeasureBudgetV2) {
     budgetHorizon: null,
     budgetYearOffset: null,
     budgetNote: b.note ?? null,
+  };
+}
+
+/** Colonnes valides du modèle Prisma `CitizenMeasureOverride` (pas de min/max/budgetNote). */
+function toDbCitizenBudgetColumns(b: MeasureBudgetV2) {
+  if (b.status === "chiffre") {
+    return {
+      budgetStatus: "chiffre" as const,
+      budgetKind: b.kind,
+      budgetAmountEur: b.amountEur,
+      budgetDisplayUnit: toDbBudgetUnit(b.displayUnit),
+      budgetHorizon: b.horizon,
+      budgetYearOffset: b.horizon === "ponctuel" ? (b.yearOffset ?? 1) : null,
+    };
+  }
+  return {
+    budgetStatus: b.status,
+    budgetKind: null,
+    budgetAmountEur: null,
+    budgetDisplayUnit: null,
+    budgetHorizon: null,
+    budgetYearOffset: null,
   };
 }
 

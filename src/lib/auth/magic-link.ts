@@ -33,6 +33,15 @@ export function buildMagicLinkUrl(
   return `${cleanBase}/connexion/verifier?${search.toString()}`;
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
 export async function issueAndSendMagicLink(input: {
   email: string;
   baseUrl: string;
@@ -50,6 +59,7 @@ export async function issueAndSendMagicLink(input: {
     token: rawToken,
     next: input.next,
   });
+  const safeVerifyUrlHtml = escapeHtml(verifyUrl);
 
   const subject = "Votre lien de connexion — Forgeons Demain";
   const text = [
@@ -73,7 +83,7 @@ export async function issueAndSendMagicLink(input: {
         Cliquez sur le bouton ci-dessous pour ouvrir votre session sur Forgeons Demain.
       </p>
       <p style="margin: 0 0 20px;">
-        <a href="${verifyUrl}" style="display: inline-block; background: #1c1917; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 14px; padding: 12px 20px; border-radius: 8px;">
+        <a href="${safeVerifyUrlHtml}" style="display: inline-block; background: #1c1917; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 14px; padding: 12px 20px; border-radius: 8px;">
           Se connecter à Forgeons Demain
         </a>
       </p>
@@ -82,7 +92,7 @@ export async function issueAndSendMagicLink(input: {
       </p>
       <p style="margin: 0; font-size: 12px; color: #78716c; word-break: break-all;">
         Si le bouton ne fonctionne pas, copiez cette adresse :<br />
-        ${verifyUrl}
+        ${safeVerifyUrlHtml}
       </p>
     </div>
   </body>

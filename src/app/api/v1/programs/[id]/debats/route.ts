@@ -7,6 +7,7 @@ import {
   requireApiUser,
 } from "@/lib/api/auth";
 import { getStore } from "@/lib/db";
+import { ANTI_SPAM_QUOTAS, checkRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +59,21 @@ export async function POST(
     access.role !== null || access.program.ownerId === authRes.user.id;
   if (parsed.data.scope === "interne" && !isMember) {
     return apiError("Les débats internes sont réservés aux membres du programme.", 403);
+  }
+
+  const tQuota = isMember
+    ? ANTI_SPAM_QUOTAS.threadMember
+    : ANTI_SPAM_QUOTAS.threadPublic;
+  const tRl = checkRateLimit(
+    `thread:${access.program.id}:${authRes.user.id}`,
+    tQuota.max,
+    tQuota.windowMs,
+  );
+  if (!tRl.allowed) {
+    return apiError(
+      `Limite anti-spam atteinte (${tQuota.max} débats/heure). Réessayez dans ${Math.ceil(tRl.retryAfterSeconds / 60)} min.`,
+      429,
+    );
   }
 
   const thread = await getStore().createThread({

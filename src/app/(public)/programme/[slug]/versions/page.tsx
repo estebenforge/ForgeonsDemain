@@ -43,10 +43,16 @@ export default async function VersionsPage({
   ];
 
   // Ne charger les snapshots complets QUE pour les versions réellement diffées
+  // et appartenant strictement au programme courant (anti-IDOR).
+  const allowedVersionIds = new Set(versions.map((v) => v.id));
   const neededIds = new Set<string>();
   if (versions[0]) neededIds.add(versions[0].id);
-  if (fromParam && fromParam !== "draft") neededIds.add(fromParam);
-  if (toParam && toParam !== "draft") neededIds.add(toParam);
+  if (fromParam && fromParam !== "draft" && allowedVersionIds.has(fromParam)) {
+    neededIds.add(fromParam);
+  }
+  if (toParam && toParam !== "draft" && allowedVersionIds.has(toParam)) {
+    neededIds.add(toParam);
+  }
   if (diffParam && diffParam !== "draft") {
     const idx = versions.findIndex((v) => v.id === diffParam);
     if (idx >= 0) {
@@ -58,19 +64,23 @@ export default async function VersionsPage({
   await Promise.all(
     [...neededIds].map(async (vid) => {
       const full = await store.getVersion(vid);
-      if (full) loadedMap.set(vid, full);
+      if (full && full.programId === program.id) loadedMap.set(vid, full);
     }),
   );
 
   const resolveBlocs = (id: string) => {
-    if (id === "draft") return { label: "Brouillon éditeur", blocs: program.blocs };
+    if (id === "draft") {
+      if (!editorCanPublish) return null;
+      return { label: "Brouillon éditeur", blocs: program.blocs };
+    }
     const found = loadedMap.get(id);
-    if (!found) return null;
+    if (!found || found.programId !== program.id) return null;
     return { label: `v${normalizeVersion(found.version)}`, blocs: found.blocs };
   };
 
-  const defaultFrom = versions[1]?.id ?? versions[0]?.id ?? "draft";
-  const defaultTo = versions[0]?.id ?? "draft";
+  const defaultFrom =
+    versions[1]?.id ?? versions[0]?.id ?? (editorCanPublish ? "draft" : "");
+  const defaultTo = versions[0]?.id ?? (editorCanPublish ? "draft" : "");
   const customCompare =
     fromParam && toParam && fromParam !== toParam
       ? (() => {
@@ -149,8 +159,8 @@ export default async function VersionsPage({
           </div>
         )}
 
-        {/* Brouillon vs dernière version */}
-        {versions.length > 0 && loadedMap.get(versions[0].id) && (
+        {/* Brouillon vs dernière version — visible uniquement aux éditeurs autorisés */}
+        {editorCanPublish && versions.length > 0 && loadedMap.get(versions[0].id) && (
           <div className="mt-6">
             <DraftVsLatest
               slug={slug}

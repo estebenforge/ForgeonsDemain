@@ -21,6 +21,8 @@ const ERROR_MESSAGES: Record<string, string> = {
     "La connexion par lien magique email n'est pas encore activée sur cette instance.",
   mail_failed:
     "Impossible d'envoyer l'email pour le moment. Réessayez dans quelques instants.",
+  rate_limited:
+    "Trop de demandes de lien de connexion. Veuillez patienter une minute avant de réessayer.",
 };
 
 export const dynamic = "force-dynamic";

@@ -120,3 +120,70 @@ export const citizenBudgetCreateSchema = z.object({
   title: z.string().trim().min(1).max(200),
   description: z.string().trim().max(2000).optional(),
 });
+
+const capitalValueSchema = z.object({
+  display: z.string().trim().max(120),
+  value: z.number().finite().optional(),
+  note: z.string().trim().max(500).optional(),
+});
+
+const indicativeCostingSchema = z.object({
+  budget: capitalValueSchema,
+  co2: capitalValueSchema,
+  sols: capitalValueSchema,
+  biodiversite: capitalValueSchema,
+  eau: capitalValueSchema,
+});
+
+export const propositionPayloadInputSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("nouvelle-mesure"),
+    intentionId: z.string().trim().min(1).max(128),
+    suggestKey: z.boolean().optional(),
+    measure: z.object({
+      title: z.string().trim().min(1, "Titre requis.").max(240),
+      body: z.string().trim().max(20000).default(""),
+      costing: indicativeCostingSchema.optional(),
+    }),
+  }),
+  z.object({
+    kind: z.literal("modifier-mesure"),
+    measureId: z.string().trim().min(1).max(128),
+    patch: z.object({
+      title: z.string().trim().min(1, "Titre requis.").max(240).optional(),
+      body: z.string().trim().max(20000).optional(),
+      costing: indicativeCostingSchema.optional(),
+    }),
+  }),
+  z.object({
+    kind: z.literal("nouvelle-intention"),
+    chapterId: z.string().trim().min(1).max(128),
+    intention: z.object({
+      title: z.string().trim().min(1, "Titre requis.").max(240),
+      sens: z.string().trim().max(8000).default(""),
+    }),
+  }),
+  z.object({
+    kind: z.literal("modifier-sens"),
+    intentionId: z.string().trim().min(1).max(128),
+    sens: z.string().trim().min(1, "Texte requis.").max(8000),
+  }),
+]);
+
+export const propositionCreateInputSchema = z
+  .object({
+    programId: z.string().trim().min(1).max(128),
+    slug: z.string().trim().min(1).max(200),
+    kind: z.enum([
+      "nouvelle-mesure",
+      "modifier-mesure",
+      "nouvelle-intention",
+      "modifier-sens",
+    ]),
+    impact: z.string().trim().max(500).optional(),
+    sourceThreadId: z.string().trim().min(1).max(128).optional(),
+    payload: propositionPayloadInputSchema,
+  })
+  .refine((v) => v.kind === v.payload.kind, {
+    message: "Le type de proposition ne correspond pas à son contenu.",
+  });

@@ -104,6 +104,13 @@ export async function createCommentAction(formData: FormData) {
     );
   }
 
+  if (parsed.data.parentId) {
+    const threadComments = await store.listComments(thread.id);
+    if (!threadComments.some((c) => c.id === parsed.data.parentId)) {
+      throw new Error("Commentaire parent introuvable dans ce débat.");
+    }
+  }
+
   await store.createComment({
     threadId: thread.id,
     authorId: userId,
@@ -187,6 +194,6 @@ export async function moderateCommentAction(formData: FormData) {
   const role = await roleFor(program.id);
   if (!canModerateThreads(role)) throw new Error("Droits de modération requis.");
 
-  await store.moderateComment(commentId, isModerated);
+  await store.moderateComment(thread.id, commentId, isModerated);
   revalidatePath(`/programme/${program.slug}/debats/${thread.id}`);
 }

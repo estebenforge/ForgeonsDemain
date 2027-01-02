@@ -7,9 +7,10 @@ import { getStore } from "@/lib/db";
 import { canReadProgram, currentUserId, requireAuth, roleFor } from "@/lib/auth/guards";
 import { applyPropositionPayload } from "@/lib/db/tree-ops";
 import { nextVersion } from "@/lib/diff";
+import { newIntention, newMeasure } from "@/lib/factories";
 import { computePropositionDiff } from "@/lib/proposition-diff";
 import { ANTI_SPAM_QUOTAS, checkRateLimit } from "@/lib/rate-limit";
-import { voteValueSchema } from "@/lib/validation";
+import { propositionCreateInputSchema, voteValueSchema } from "@/lib/validation";
 import { evaluateVoteStatus } from "@/lib/votes";
 import type { PropositionKind, PropositionPayload, PropositionState, Role, VoteValue } from "@/types";
 
@@ -47,8 +48,13 @@ export async function createPropositionAction(input: {
   payload: PropositionPayload;
 }) {
   const uid = await requireAuth();
+  const parsed = propositionCreateInputSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new Error(parsed.error.issues[0]?.message ?? "Proposition invalide.");
+  }
+
   const store = getStore();
-  const program = await store.getProgramById(input.programId);
+  const program = await store.getProgramById(parsed.data.programId);
   if (!program) throw new Error("Programme introuvable.");
 
   const access = await canReadProgram(program);
@@ -73,28 +79,69 @@ export async function createPropositionAction(input: {
     );
   }
 
+  // Construction d'un payload assaini côté serveur (IDs régénérés serveur, zéro champ caché)
+  let safePayload: PropositionPayload;
+  const p = parsed.data.payload;
+  if (p.kind === "nouvelle-mesure") {
+    const fresh = newMeasure();
+    fresh.title = p.measure.title;
+    fresh.body = p.measure.body;
+    if (p.measure.costing) fresh.costing = p.measure.costing;
+    safePayload = {
+      kind: "nouvelle-mesure",
+      intentionId: p.intentionId,
+      measure: fresh,
+      suggestKey: Boolean(p.suggestKey),
+    };
+  } else if (p.kind === "modifier-mesure") {
+    safePayload = {
+      kind: "modifier-mesure",
+      measureId: p.measureId,
+      patch: {
+        ...(p.patch.title !== undefined ? { title: p.patch.title } : {}),
+        ...(p.patch.body !== undefined ? { body: p.patch.body } : {}),
+        ...(p.patch.costing !== undefined ? { costing: p.patch.costing } : {}),
+      },
+    };
+  } else if (p.kind === "nouvelle-intention") {
+    const fresh = newIntention();
+    fresh.title = p.intention.title;
+    fresh.sens = p.intention.sens;
+    safePayload = {
+      kind: "nouvelle-intention",
+      chapterId: p.chapterId,
+      intention: fresh,
+    };
+  } else {
+    safePayload = {
+      kind: "modifier-sens",
+      intentionId: p.intentionId,
+      sens: p.sens,
+    };
+  }
+
   // Diff et libellé calculés STRICTEMENT côté serveur (empêche tout spoofing client)
-  const serverDiff = computePropositionDiff(program, input.payload);
+  const serverDiff = computePropositionDiff(program, safePayload);
 
   const created = await store.createProposition({
     id: `prop-${randomUUID().slice(0, 12)}`,
     programId: program.id,
-    kind: input.kind,
+    kind: safePayload.kind,
     targetLabel: serverDiff.targetLabel.slice(0, 300),
     authorId: uid,
     state: "proposee",
     createdLabel: "à l'instant",
     avant: serverDiff.avant?.slice(0, 5000),
     apres: serverDiff.apres?.slice(0, 5000),
-    impact: input.impact?.slice(0, 500),
+    impact: parsed.data.impact?.slice(0, 500),
     attestations: { atteste: 0, conteste: 0 },
     stars: 0,
-    payload: input.payload,
+    payload: safePayload,
   });
 
   // Lien bidirectionnel si convertie depuis un fil de débat
-  if (input.sourceThreadId) {
-    const thread = await store.getThread(input.sourceThreadId);
+  if (parsed.data.sourceThreadId) {
+    const thread = await store.getThread(parsed.data.sourceThreadId);
     if (thread && thread.programId === program.id && !thread.convertedPropositionId) {
       await store.updateThread(thread.id, { convertedPropositionId: created.id });
     }
@@ -154,6 +201,20 @@ export async function acceptPropositionAction(input: { id: string; slug: string 
 
   const program = await store.getProgramById(prop.programId);
   if (program && prop.payload) {
+    // Vérifie que le nœud cible existe toujours avant d'adopter
+    computePropositionDiff(program, prop.payload);
+  }
+
+  // Transition atomique active → acceptée : empêche toute double adoption concurrente
+  const claimed = await store.tryTransitionPropositionState(
+    input.id,
+    ACTIVE_STATES,
+    "acceptee",
+    { decidedById: uid },
+  );
+  if (!claimed) return;
+
+  if (program && prop.payload) {
     const blocs = applyPropositionPayload(program.blocs, prop.payload);
     await store.replaceBlocs(prop.programId, blocs);
     const versionLabel = nextVersion(program.version, 0.01);
@@ -169,7 +230,6 @@ export async function acceptPropositionAction(input: { id: string; slug: string 
       createdAt: new Date().toISOString(),
     });
   }
-  await store.updatePropositionState(input.id, "acceptee", { decidedById: uid });
   await store.ensureMembership(prop.programId, prop.authorId, "contributeur");
 
   if (prop.authorId !== uid && program) {
