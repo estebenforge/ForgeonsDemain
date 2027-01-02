@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { PrintButton } from "@/components/PrintButton";
+import { ForgeonsLogo } from "@/components/icons";
 import { getStore } from "@/lib/db";
 import { canEdit, requireProgramReadBySlug } from "@/lib/auth/guards";
 import { normalizeVersion } from "@/lib/diff";
@@ -112,9 +113,12 @@ export default async function PrintProgramPage({
       {/* Document imprimable */}
       <article className="mx-auto max-w-4xl space-y-8 px-8 py-10">
         <header className="border-b-2 border-encre pb-6">
-          <div className="font-mono text-xs uppercase tracking-wider text-encre-muted">
-            Forgeons Demain · Version v{normalizeVersion(displayProgram.version)} ·{" "}
-            {new Date().toLocaleDateString("fr-FR")}
+          <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-encre-muted">
+            <ForgeonsLogo className="h-5 w-5 shrink-0" />
+            <span>
+              Forgeons Demain · Version v{normalizeVersion(displayProgram.version)} ·{" "}
+              {new Date().toLocaleDateString("fr-FR")}
+            </span>
           </div>
           <h1 className="mt-2 text-3xl font-bold">{displayProgram.title}</h1>
           {owner && (

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { createProgramAction } from "@/app/actions";
 import { MainNavLinks } from "./MainNavLinks";
 import { AuthStatus } from "./AuthStatus";
+import { ForgeonsLogo } from "./icons";
 
 export function SiteHeader() {
   return (
@@ -12,12 +13,7 @@ export function SiteHeader() {
             href="/decouvrir"
             className="flex items-center gap-2 text-sm font-semibold tracking-tight text-encre sm:text-base"
           >
-            <span
-              aria-hidden
-              className="grid h-6 w-6 place-items-center rounded bg-encre font-mono text-[11px] font-bold text-creme-50"
-            >
-              FD
-            </span>
+            <ForgeonsLogo className="h-7 w-7 shrink-0" />
             <span>Forgeons&nbsp;Demain</span>
           </Link>
           <MainNavLinks />

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { forkSubtreeAction } from "@/app/actions";
+import { PickaxeIcon } from "./icons";
 
 type ForkKind = "bloc" | "chapter" | "intention" | "measure";
 
@@ -108,10 +109,18 @@ export function ForkButton({
     setBusy(false);
   }
 
+  const tooltip = `Piocher ${LABEL[kind]} dans mon programme`;
+
   if (!open) {
     return (
-      <button onClick={() => setOpen(true)} className="btn btn-primary px-2 py-1 text-xs">
-        + Piocher {LABEL[kind]}
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        title={tooltip}
+        aria-label={tooltip}
+        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-trait bg-surface text-encre-soft transition-colors hover:border-encre hover:bg-encre hover:text-creme-50"
+      >
+        <PickaxeIcon className="h-4 w-4" />
       </button>
     );
   }
@@ -119,7 +128,7 @@ export function ForkButton({
   const selectCls = "rounded border border-trait px-1.5 py-1 text-xs";
 
   return (
-    <span className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-trait bg-surface p-1.5">
+    <span className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-trait bg-surface p-1.5 font-sans normal-case tracking-normal text-encre">
       {targets === null && <span className="text-xs text-encre-muted">Chargement…</span>}
       {targets !== null && targets.length === 0 && (
         <span className="text-xs text-encre-muted">
@@ -210,15 +219,17 @@ export function ForkButton({
           )}
 
           <button
+            type="button"
             onClick={fork}
             disabled={busy || !ready}
             className="btn btn-primary px-2 py-1 text-xs disabled:opacity-40"
           >
-            {busy ? "…" : "Forker ici"}
+            <PickaxeIcon className="h-3.5 w-3.5" />
+            <span>{busy ? "…" : "Piocher ici"}</span>
           </button>
         </>
       )}
-      <button onClick={() => setOpen(false)} className="btn px-2 py-1 text-xs">
+      <button type="button" onClick={() => setOpen(false)} className="btn px-2 py-1 text-xs">
         Annuler
       </button>
     </span>

@@ -3,6 +3,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { StarCount, VerifBadge } from "@/components/ui";
+import { ForgeonsLogo } from "@/components/icons";
 import type { Badge } from "@/types";
 
 export interface DiscoverRow {
@@ -59,13 +60,16 @@ export function DiscoverList({
   return (
     <>
       <div className="card p-6">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <div>
-            <h1 className="text-xl font-semibold">Forgeons demain !</h1>
-            <p className="mt-1 text-sm text-encre-muted">
-              Construisez votre programme en atelier privé, chiffrez-le en euros et sur les
-              6&nbsp;axes du Budget Vert, puis publiez-le de façon transparente et versionnée.
-            </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <ForgeonsLogo className="mt-0.5 h-9 w-9 shrink-0" />
+            <div>
+              <h1 className="text-xl font-semibold">Forgeons demain !</h1>
+              <p className="mt-1 text-sm text-encre-muted">
+                Construisez votre programme en atelier privé, chiffrez-le en euros et sur les
+                6&nbsp;axes du Budget Vert, puis publiez-le de façon transparente et versionnée.
+              </p>
+            </div>
           </div>
           {newButton}
         </div>
